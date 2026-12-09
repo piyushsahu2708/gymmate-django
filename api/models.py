@@ -1,0 +1,163 @@
+from django.db import models
+from django.contrib.auth.models import User
+from django.utils import timezone
+from datetime import timedelta
+
+
+def default_trial_expiry():
+    return timezone.now().date() + timedelta(days=15)
+
+
+# 1. Gyms Table (Har Gym ka alag data, branding, aur apna Email/WhatsApp setup)
+class Gym(models.Model):
+    STATUS_CHOICES = (
+        ('trial', 'Free Trial'),
+        ('active', 'Active'),
+        ('expired', 'Expired'),
+    )
+
+    gym_name = models.CharField(max_length=150)
+    owner_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=15, unique=True)
+    email = models.EmailField(blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+    logo = models.ImageField(upload_to='gym_logos/', blank=True, null=True)
+    upi_id = models.CharField(max_length=100, blank=True, null=True)
+
+    # Har Gym Owner ka apna Gmail & WhatsApp API setup (Optional)
+    smtp_email = models.EmailField(blank=True, null=True)
+    smtp_app_password = models.CharField(max_length=100, blank=True, null=True)
+    whatsapp_token = models.TextField(blank=True, null=True)
+    whatsapp_phone_id = models.CharField(max_length=100, blank=True, null=True)
+
+    subscription_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='trial')
+    subscription_expiry = models.DateField(default=default_trial_expiry)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.gym_name
+
+
+# 2. Users Profile Table (Owner & Staff)
+class UserProfile(models.Model):
+    ROLE_CHOICES = (
+        ('owner', 'Owner'),
+        ('staff', 'Staff'),
+    )
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='staff_members')
+    name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=15, unique=True)
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='owner')
+
+    def __str__(self):
+        return f"{self.name} ({self.role}) - {self.gym.gym_name}"
+
+
+# 3. Members Table
+class Member(models.Model):
+    STATUS_CHOICES = (
+        ('active', 'Active'),
+        ('expired', 'Expired'),
+    )
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='members')
+    name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=15)
+    email = models.EmailField(blank=True, null=True)
+    plan_months = models.IntegerField(default=1)
+    fees_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    join_date = models.DateField(default=timezone.now)
+    expiry_date = models.DateField()
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='active')
+    last_attendance_date = models.DateField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def pending_due(self):
+        return max(self.fees_amount - self.amount_paid, 0)
+
+    def __str__(self):
+        return f"{self.name} - {self.gym.gym_name}"
+
+
+# 4. Payments Table
+class Payment(models.Model):
+    MODE_CHOICES = (
+        ('cash', 'Cash'),
+        ('upi', 'UPI'),
+    )
+
+    invoice_number = models.CharField(max_length=30, unique=True, blank=True, null=True)
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='payments')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='payments')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_mode = models.CharField(max_length=10, choices=MODE_CHOICES, default='cash')
+    payment_date = models.DateTimeField(auto_now_add=True)
+    collected_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+        if is_new and not self.invoice_number:
+            self.invoice_number = f"INV-{timezone.now().year}-{self.pk:04d}"
+            Payment.objects.filter(pk=self.pk).update(invoice_number=self.invoice_number)
+
+    def __str__(self):
+        return f"{self.invoice_number} - {self.member.name} (₹{self.amount})"
+
+
+# 5. Attendance Table
+class Attendance(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='attendances')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='attendances')
+    date = models.DateField(default=timezone.now)
+    time = models.TimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.member.name} - {self.date}"
+
+
+# 6. Activity Logs Table
+class ActivityLog(models.Model):
+    ACTION_CHOICES = (
+        ('DELETE_MEMBER', 'Delete Member'),
+        ('EDIT_PAYMENT', 'Edit Payment'),
+        ('EDIT_MEMBER', 'Edit Member'),
+        ('DELETE_EXPENSE', 'Delete Expense'),
+    )
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='activity_logs')
+    action_type = models.CharField(max_length=30, choices=ACTION_CHOICES)
+    performed_by = models.CharField(max_length=150)
+    details = models.TextField()
+    timestamp = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.action_type} by {self.performed_by} ({self.gym.gym_name})"
+
+
+# 7. Gym Expenses Table (Owner Only)
+class Expense(models.Model):
+    CATEGORY_CHOICES = (
+        ('rent', 'Gym Rent'),
+        ('electricity', 'Electricity / Water'),
+        ('salary', 'Trainer / Staff Salary'),
+        ('equipment', 'Equipment / Repair'),
+        ('marketing', 'Marketing / Ads'),
+        ('other', 'Other'),
+    )
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='expenses')
+    title = models.CharField(max_length=150)
+    category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='other')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    expense_date = models.DateField(default=timezone.localdate)
+    notes = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.title} - ₹{self.amount}"

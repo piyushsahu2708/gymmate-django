@@ -1,0 +1,589 @@
+import { useEffect, useState } from 'react';
+import {
+  Plus,
+  Upload,
+  Search,
+  Edit2,
+  Trash2,
+  MessageCircle,
+  X,
+  Loader2,
+  CheckCircle2,
+} from 'lucide-react';
+import api from '../api';
+import Layout from '../components/Layout';
+
+const todayISO = () => new Date().toISOString().split('T')[0];
+
+const addMonthsISO = (dateStr, months) => {
+  const d = new Date(dateStr || todayISO());
+  const day = d.getDate();
+  d.setMonth(d.getMonth() + Number(months || 1));
+  if (d.getDate() < day) d.setDate(0);
+  return d.toISOString().split('T')[0];
+};
+
+const emptyForm = () => ({
+  name: '',
+  phone: '',
+  email: '',
+  plan_months: 1,
+  fees_amount: 1000,
+  amount_paid: 1000,
+  payment_mode: 'upi',
+  join_date: todayISO(),
+  expiry_date: addMonthsISO(todayISO(), 1),
+});
+
+export default function Members() {
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [toast, setToast] = useState('');
+  const [error, setError] = useState('');
+
+  // Add / Edit Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState(null);
+  const [form, setForm] = useState(emptyForm());
+  const [saving, setSaving] = useState(false);
+
+  // Bulk Add Modal
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkSaving, setBulkSaving] = useState(false);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 4000);
+  };
+
+  const fetchMembers = async (q = search, st = statusFilter) => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = {};
+      if (q.trim()) params.search = q.trim();
+      if (st !== 'all') params.status = st;
+      const res = await api.get('/members/', { params });
+      setMembers(res.data);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Members load nahi ho paye.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMembers(search, statusFilter);
+  }, [statusFilter]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    fetchMembers(search, statusFilter);
+  };
+
+  const openAddModal = () => {
+    setEditingMember(null);
+    setForm(emptyForm());
+    setModalOpen(true);
+  };
+
+  const openEditModal = (m) => {
+    setEditingMember(m);
+    setForm({
+      name: m.name || '',
+      phone: m.phone || '',
+      email: m.email || '',
+      plan_months: m.plan_months || 1,
+      fees_amount: m.fees_amount || 0,
+      amount_paid: m.amount_paid || 0,
+      payment_mode: 'upi',
+      join_date: m.join_date || todayISO(),
+      expiry_date: m.expiry_date || todayISO(),
+    });
+    setModalOpen(true);
+  };
+
+  const handleFormChange = (field, value) => {
+    setForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (!editingMember && (field === 'plan_months' || field === 'join_date')) {
+        next.expiry_date = addMonthsISO(next.join_date, next.plan_months);
+      }
+      return next;
+    });
+  };
+
+  const handleSaveMember = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+
+    const payload = {
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      plan_months: Number(form.plan_months),
+      fees_amount: Number(form.fees_amount),
+      amount_paid: Number(form.amount_paid),
+      join_date: form.join_date,
+      expiry_date: form.expiry_date,
+    };
+
+    try {
+      if (editingMember) {
+        const res = await api.patch(`/members/${editingMember.id}/`, payload);
+        showToast(res.data.message || 'Member update ho gaya!');
+      } else {
+        payload.payment_mode = form.payment_mode;
+        const res = await api.post('/members/', payload);
+        showToast(res.data.message || 'Naya member add ho gaya!');
+      }
+      setModalOpen(false);
+      fetchMembers(search, statusFilter);
+    } catch (err) {
+      const d = err.response?.data;
+      setError(
+        typeof d === 'string'
+          ? d
+          : d?.error || JSON.stringify(d) || 'Save karte waqt error aaya.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (m) => {
+    if (!window.confirm(`Kya aap "${m.name}" ko delete karna chahte hain?`)) return;
+    try {
+      const res = await api.delete(`/members/${m.id}/`);
+      showToast(res.data.message || 'Member delete ho gaya.');
+      fetchMembers(search, statusFilter);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Delete nahi ho paya.');
+    }
+  };
+
+  const handleBulkImport = async (e) => {
+    e.preventDefault();
+    const lines = bulkText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) return;
+
+    const parsed = lines.map((line) => {
+      const parts = line.split(',').map((p) => p.trim());
+      return {
+        name: parts[0] || '',
+        phone: parts[1] || '',
+        plan_months: Number(parts[2] || 1),
+        fees_amount: Number(parts[3] || 1000),
+        amount_paid: Number(parts[4] ?? parts[3] ?? 1000),
+        email: parts[5] || '',
+      };
+    });
+
+    setBulkSaving(true);
+    try {
+      const res = await api.post('/members/bulk-add/', { members: parsed });
+      showToast(res.data.message || `${res.data.created_count} members add ho gaye!`);
+      setBulkText('');
+      setBulkOpen(false);
+      fetchMembers(search, statusFilter);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Bulk import fail ho gaya.');
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
+  const openWhatsApp = (m) => {
+    const digits = String(m.phone || '').replace(/\D/g, '').slice(-10);
+    const msg =
+      Number(m.pending_due) > 0
+        ? `Namaste ${m.name}, aapki ₹${m.pending_due} gym fees due hai (Expiry: ${m.expiry_date}). Kripya clear kar dein.`
+        : `Namaste ${m.name}, aapki gym membership ${m.expiry_date} tak active hai. Keep training!`;
+    window.open(`https://wa.me/91${digits}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
+
+  return (
+    <Layout title="Members">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <div>
+          <h2 className="text-2xl font-bold">Members ({members.length})</h2>
+          <p className="text-slate-400 text-sm">
+            Naye members add karein, search karein aur fees track karein
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            onClick={() => setBulkOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-xl transition cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            Bulk Add
+          </button>
+          <button
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold rounded-xl transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Member
+          </button>
+        </div>
+      </div>
+
+      {/* Toast & Error */}
+      {toast && (
+        <div className="mb-4 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {toast}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+
+      {/* Search & Status Filters */}
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <form onSubmit={handleSearchSubmit} className="flex-1 flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Naam ya mobile number se search karein..."
+              className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-sm font-medium cursor-pointer"
+          >
+            Search
+          </button>
+        </form>
+
+        <div className="flex gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+          {[
+            { key: 'all', label: 'All' },
+            { key: 'active', label: 'Active' },
+            { key: 'expired', label: 'Expired' },
+            { key: 'due', label: 'Due' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                statusFilter === tab.key
+                  ? 'bg-emerald-500 text-slate-950 font-semibold'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Members Table */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-slate-400 text-sm">
+            Members load ho rahe hain...
+          </div>
+        ) : members.length === 0 ? (
+          <div className="p-10 text-center text-slate-400">
+            <p className="mb-3 text-sm">Abhi koi member nahi mila.</p>
+            <button
+              onClick={openAddModal}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 text-slate-950 text-sm font-semibold rounded-xl cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Pehla Member Add Karein
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 text-xs uppercase">
+                <tr>
+                  <th className="px-4 py-3">Member</th>
+                  <th className="px-4 py-3">Plan</th>
+                  <th className="px-4 py-3">Fees / Paid</th>
+                  <th className="px-4 py-3">Due</th>
+                  <th className="px-4 py-3">Expiry</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {members.map((m) => (
+                  <tr key={m.id} className="hover:bg-slate-800/40">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-white">{m.name}</p>
+                      <p className="text-xs text-slate-400">
+                        {m.phone} {m.email ? `• ${m.email}` : ''}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">
+                      {m.plan_months} Month{m.plan_months > 1 ? 's' : ''}
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">
+                      ₹{m.fees_amount} / <span className="text-emerald-400">₹{m.amount_paid}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {Number(m.pending_due) > 0 ? (
+                        <span className="text-amber-400 font-semibold">₹{m.pending_due}</span>
+                      ) : (
+                        <span className="text-slate-500">₹0</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-300 whitespace-nowrap">
+                      {m.expiry_date}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize ${
+                          m.status === 'active'
+                            ? 'bg-emerald-500/15 text-emerald-400'
+                            : 'bg-rose-500/15 text-rose-400'
+                        }`}
+                      >
+                        {m.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => openWhatsApp(m)}
+                          title="WhatsApp Reminder"
+                          className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => openEditModal(m)}
+                          title="Edit"
+                          className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(m)}
+                          title="Delete"
+                          className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Member Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold">
+                {editingMember ? 'Member Edit Karein' : 'Naya Member Add Karein'}
+              </h3>
+              <button
+                onClick={() => setModalOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMember} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.name}
+                    onChange={(e) => handleFormChange('name', e.target.value)}
+                    placeholder="e.g. Rahul Verma"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Phone *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={form.phone}
+                    onChange={(e) => handleFormChange('phone', e.target.value)}
+                    placeholder="10-digit mobile"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Email (PDF Invoice automatic bhejne ke liye)
+                </label>
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => handleFormChange('email', e.target.value)}
+                  placeholder="member@gmail.com"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Plan (Months)</label>
+                  <select
+                    value={form.plan_months}
+                    onChange={(e) => handleFormChange('plan_months', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value={1}>1 Month</option>
+                    <option value={3}>3 Months</option>
+                    <option value={6}>6 Months</option>
+                    <option value={12}>12 Months</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Total Fees (₹)</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    value={form.fees_amount}
+                    onChange={(e) => handleFormChange('fees_amount', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Amount Paid (₹)</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    value={form.amount_paid}
+                    onChange={(e) => handleFormChange('amount_paid', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Join Date</label>
+                  <input
+                    type="date"
+                    value={form.join_date}
+                    onChange={(e) => handleFormChange('join_date', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Expiry Date</label>
+                  <input
+                    type="date"
+                    value={form.expiry_date}
+                    onChange={(e) => handleFormChange('expiry_date', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {!editingMember && (
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Payment Mode</label>
+                  <div className="flex gap-3">
+                    {['upi', 'cash'].map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => handleFormChange('payment_mode', mode)}
+                        className={`flex-1 py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
+                          form.payment_mode === mode
+                            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                            : 'bg-slate-950 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full py-2.5 mt-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {editingMember ? 'Changes Save Karein' : 'Member Add & Invoice Bhejein'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Add Modal */}
+      {bulkOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-bold">Purane Register se Bulk Import</h3>
+              <button
+                onClick={() => setBulkOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 mb-3">
+              Har line mein 1 member likhein (comma se alag karke):<br />
+              <code className="text-emerald-400">
+                Name, Phone, PlanMonths, Fees, Paid, Email(optional)
+              </code>
+            </p>
+            <form onSubmit={handleBulkImport} className="space-y-3">
+              <textarea
+                rows={6}
+                required
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+                placeholder={`Amit Sharma, 9876543210, 3, 2500, 2500, amit@gmail.com\nRohit Patil, 9123456789, 1, 1000, 800`}
+                className="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+              <button
+                type="submit"
+                disabled={bulkSaving}
+                className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {bulkSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                Saare Members Import Karein
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </Layout>
+  );
+}

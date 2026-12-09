@@ -1,0 +1,35 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    # Auth & Gym Profile
+    path('auth/signup/', views.owner_signup, name='owner_signup'),
+    path('auth/login/', views.login_user, name='login_user'),
+    path('gym/profile/', views.gym_profile, name='gym_profile'),
+    path('gym/staff/', views.manage_staff, name='manage_staff'),
+
+    # Dashboard & Members
+    path('dashboard/', views.dashboard_summary, name='dashboard_summary'),
+    path('members/', views.members_list_create, name='members_list_create'),
+    path('members/bulk-add/', views.bulk_add_members, name='bulk_add_members'),
+    path('members/missing/', views.missing_members_list, name='missing_members_list'),
+    path('members/<int:pk>/', views.member_detail, name='member_detail'),
+
+    # Payments, Renewals & PDF Invoice Download
+    path('payments/', views.payments_list_collect, name='payments_list_collect'),
+    path('payments/<int:pk>/', views.edit_payment, name='edit_payment'),
+    path('payments/<int:pk>/invoice/', views.download_invoice_pdf, name='download_invoice_pdf'),
+
+    # QR Gate Attendance
+    path('attendance/checkin/<int:gym_id>/', views.qr_attendance_checkin, name='qr_attendance_checkin'),
+    path('attendance/today/', views.today_attendance_list, name='today_attendance_list'),
+
+    # Owner Security Logs & Manual Reminder Trigger
+    path('activity-logs/', views.owner_activity_logs, name='owner_activity_logs'),
+    path('reminders/trigger/', views.trigger_reminders_now, name='trigger_reminders_now'),
+
+    # Gym Expenses & Net Profit (Owner Only)
+    path('expenses/', views.expenses_list_create, name='expenses_list_create'),
+    path('expenses/<int:pk>/', views.expense_detail, name='expense_detail'),
+
+]

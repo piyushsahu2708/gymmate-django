@@ -1,0 +1,718 @@
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.contrib.auth import authenticate
+from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
+from django.db.models import F, Q, Sum
+from django.http import HttpResponse
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .models import ActivityLog, Attendance, Expense, Gym, Member, Payment, UserProfile
+from .notifications import generate_invoice_pdf, run_daily_automations, send_payment_invoice_async
+from .permissions import IsGymOwner, IsGymUser, IsSubscriptionActive
+from .serializers import (
+    ActivityLogSerializer,
+    AttendanceSerializer,
+    CreateStaffSerializer,
+    ExpenseSerializer,
+    GymSerializer,
+    MemberSerializer,
+    OwnerSignupSerializer,
+    PaymentSerializer,
+    UserProfileSerializer,
+    add_months,
+)
+
+VALID_PAYMENT_MODES = {'cash', 'upi'}
+
+
+def get_tokens_for_profile(profile):
+    refresh = RefreshToken.for_user(profile.user)
+    refresh['gym_id'] = profile.gym.id
+    refresh['role'] = profile.role
+    return {
+        'refresh': str(refresh),
+        'access': str(refresh.access_token),
+    }
+
+
+def sync_member_statuses(gym):
+    today = timezone.localdate()
+    Member.objects.filter(gym=gym, status='active', expiry_date__lt=today).update(status='expired')
+
+
+def parse_decimal(value, default=None):
+    if value is None or value == '':
+        return default
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def filter_due_members(members_qs):
+    return list(
+        members_qs.filter(
+            Q(status='expired') | Q(fees_amount__gt=F('amount_paid'))
+        ).order_by('expiry_date')
+    )
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def owner_signup(request):
+    serializer = OwnerSignupSerializer(data=request.data)
+    if serializer.is_valid():
+        profile = serializer.save()
+        tokens = get_tokens_for_profile(profile)
+        return Response({
+            'message': 'GymMate par aapka account ban gaya hai! 15 din ka Free Trial shuru.',
+            'tokens': tokens,
+            'user': UserProfileSerializer(profile).data,
+        }, status=status.HTTP_201_CREATED)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def login_user(request):
+    login_id = request.data.get('phone') or request.data.get('email')
+    password = request.data.get('password')
+
+    if not login_id or not password:
+        return Response({'error': 'Phone/Email aur Password dono zaroori hain.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    profile = (
+        UserProfile.objects.select_related('user', 'gym').filter(phone=login_id).first()
+        or UserProfile.objects.select_related('user', 'gym').filter(user__email=login_id).first()
+    )
+
+    if not profile:
+        return Response({'error': 'Is number ya email se koi account nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+    user = authenticate(username=profile.user.username, password=password)
+    if not user:
+        return Response({'error': 'Galat password hai.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    tokens = get_tokens_for_profile(profile)
+    return Response({
+        'message': 'Login successful!',
+        'tokens': tokens,
+        'user': UserProfileSerializer(profile).data,
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET', 'PUT', 'PATCH'])
+@permission_classes([IsGymUser])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def gym_profile(request):
+    profile = request.user.profile
+    gym = profile.gym
+
+    if request.method == 'GET':
+        return Response({
+            'user': UserProfileSerializer(profile).data,
+            'gym': GymSerializer(gym, context={'request': request}).data,
+        })
+
+    if profile.role != 'owner':
+        return Response({'error': 'Sirf Gym Owner hi profile update kar sakta hai.'}, status=status.HTTP_403_FORBIDDEN)
+
+    serializer = GymSerializer(gym, data=request.data, partial=True, context={'request': request})
+    if serializer.is_valid():
+        serializer.save()
+        return Response({
+            'message': 'Gym profile update ho gayi!',
+            'gym': serializer.data,
+        })
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsGymOwner])
+def manage_staff(request):
+    gym = request.user.profile.gym
+
+    if request.method == 'GET':
+        staff_list = UserProfile.objects.filter(gym=gym, role='staff')
+        return Response(UserProfileSerializer(staff_list, many=True).data)
+
+    serializer = CreateStaffSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    phone = serializer.validated_data['phone']
+    try:
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=phone,
+                password=serializer.validated_data['password'],
+            )
+            staff_profile = UserProfile.objects.create(
+                user=user,
+                gym=gym,
+                name=serializer.validated_data['name'],
+                phone=phone,
+                role='staff',
+            )
+    except IntegrityError:
+        return Response(
+            {'error': 'Is mobile number se pehle se ek account maujood hai.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    return Response({
+        'message': 'Reception staff account ban gaya!',
+        'staff': UserProfileSerializer(staff_profile).data,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def dashboard_summary(request):
+    profile = request.user.profile
+    gym = profile.gym
+    today = timezone.localdate()
+    next_3_days = today + timedelta(days=3)
+
+    sync_member_statuses(gym)
+
+    all_members = Member.objects.filter(gym=gym)
+    total_active_members = all_members.filter(status='active').count()
+
+    due_agg = all_members.filter(fees_amount__gt=F('amount_paid')).aggregate(
+        total=Sum(F('fees_amount') - F('amount_paid'))
+    )['total'] or Decimal('0')
+
+    monthly_revenue = None
+    if profile.role == 'owner':
+        month_start = today.replace(day=1)
+        rev = Payment.objects.filter(
+            gym=gym,
+            payment_date__date__gte=month_start,
+        ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+        monthly_revenue = float(rev)
+
+    expiring_soon_qs = all_members.filter(
+        expiry_date__gte=today,
+        expiry_date__lte=next_3_days,
+    ).order_by('expiry_date')
+
+    due_members_qs = filter_due_members(all_members)
+
+    return Response({
+        'gym_id': gym.id,
+        'gym_name': gym.gym_name,
+        'role': profile.role,
+        'total_active_members': total_active_members,
+        'monthly_revenue': monthly_revenue,
+        'pending_dues': float(due_agg),
+        'expiring_soon_count': expiring_soon_qs.count(),
+        'expiring_soon': MemberSerializer(expiring_soon_qs, many=True).data,
+        'due_list_count': len(due_members_qs),
+        'due_list': MemberSerializer(due_members_qs, many=True).data,
+    })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def members_list_create(request):
+    profile = request.user.profile
+    gym = profile.gym
+    sync_member_statuses(gym)
+
+    if request.method == 'GET':
+        queryset = Member.objects.filter(gym=gym).order_by('-created_at')
+        search = request.query_params.get('search')
+        status_filter = request.query_params.get('status')
+
+        if search:
+            queryset = queryset.filter(Q(name__icontains=search) | Q(phone__icontains=search))
+        if status_filter in {'active', 'expired'}:
+            queryset = queryset.filter(status=status_filter)
+        elif status_filter == 'due':
+            queryset = filter_due_members(queryset)
+
+        return Response(MemberSerializer(queryset, many=True).data)
+
+    payment_mode = request.data.get('payment_mode', 'cash')
+    if payment_mode not in VALID_PAYMENT_MODES:
+        return Response({'error': 'Payment mode sirf "cash" ya "upi" ho sakta hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    serializer = MemberSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    payment_id_to_send = None
+    with transaction.atomic():
+        member = serializer.save(gym=gym)
+        payment_data = None
+        if member.amount_paid > Decimal('0'):
+            payment = Payment.objects.create(
+                gym=gym,
+                member=member,
+                amount=member.amount_paid,
+                payment_mode=payment_mode,
+                collected_by=request.user,
+            )
+            payment_data = PaymentSerializer(payment).data
+            payment_id_to_send = payment.id
+
+    if payment_id_to_send:
+        transaction.on_commit(lambda pid=payment_id_to_send: send_payment_invoice_async(pid))
+
+    return Response({
+        'message': f'{member.name} gym mein add ho gaye aur invoice bhej diya gaya!',
+        'member': MemberSerializer(member).data,
+        'payment': payment_data,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def bulk_add_members(request):
+    gym = request.user.profile.gym
+    members_data = request.data.get('members', [])
+
+    if not isinstance(members_data, list) or len(members_data) == 0:
+        return Response({'error': 'Kam se kam ek member ka data bhejein.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    today = timezone.localdate()
+    created_count = 0
+    errors = []
+
+    with transaction.atomic():
+        for index, item in enumerate(members_data, start=1):
+            if not isinstance(item, dict):
+                errors.append(f'Row {index}: Invalid row format.')
+                continue
+
+            name = str(item.get('name', '')).strip()
+            phone = str(item.get('phone', '')).strip()
+            if not name or not phone:
+                errors.append(f'Row {index}: Naam aur phone zaroori hai.')
+                continue
+
+            try:
+                plan_months = int(item.get('plan_months', 1) or 1)
+                if plan_months < 1:
+                    raise ValueError()
+            except (ValueError, TypeError):
+                errors.append(f'Row {index}: plan_months valid positive number hona chahiye.')
+                continue
+
+            fees_dec = parse_decimal(item.get('fees_amount'), Decimal('0'))
+            paid_dec = parse_decimal(item.get('amount_paid'), fees_dec)
+            if fees_dec is None or paid_dec is None:
+                errors.append(f'Row {index}: Fees ya paid amount invalid hai.')
+                continue
+
+            join_date = item.get('join_date') or today
+            expiry_date = item.get('expiry_date') or add_months(today, plan_months)
+
+            member = Member.objects.create(
+                gym=gym,
+                name=name,
+                phone=phone,
+                email=item.get('email', ''),
+                plan_months=plan_months,
+                fees_amount=fees_dec,
+                amount_paid=paid_dec,
+                join_date=join_date,
+                expiry_date=expiry_date,
+            )
+            if member.expiry_date < today and member.status == 'active':
+                member.status = 'expired'
+                member.save(update_fields=['status'])
+
+            created_count += 1
+
+    return Response({
+        'message': f'{created_count} purane members register se app mein shift ho gaye!',
+        'created_count': created_count,
+        'errors': errors,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def member_detail(request, pk):
+    profile = request.user.profile
+    gym = profile.gym
+
+    if request.method == 'GET':
+        member = Member.objects.filter(id=pk, gym=gym).first()
+        if not member:
+            return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(MemberSerializer(member).data)
+
+    with transaction.atomic():
+        member = Member.objects.select_for_update().filter(id=pk, gym=gym).first()
+        if not member:
+            return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.method in {'PUT', 'PATCH'}:
+            old_paid = member.amount_paid
+            old_expiry = member.expiry_date
+            serializer = MemberSerializer(member, data=request.data, partial=True)
+            if serializer.is_valid():
+                updated_member = serializer.save()
+                ActivityLog.objects.create(
+                    gym=gym,
+                    action_type='EDIT_MEMBER',
+                    performed_by=f'{profile.name} ({profile.role})',
+                    details=(
+                        f"Member '{updated_member.name}' ({updated_member.phone}) edit kiya gaya. "
+                        f"Paid: ₹{old_paid} -> ₹{updated_member.amount_paid}, "
+                        f"Expiry: {old_expiry} -> {updated_member.expiry_date}"
+                    ),
+                )
+                return Response({
+                    'message': 'Member details update ho gayi!',
+                    'member': MemberSerializer(updated_member).data,
+                })
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='DELETE_MEMBER',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=(
+                f"Member '{member.name}' ({member.phone}) ko delete kiya gaya. "
+                f"Fees Paid: ₹{member.amount_paid}, Expiry Date: {member.expiry_date}"
+            ),
+        )
+        member_name = member.name
+        member.delete()
+
+    return Response({'message': f"'{member_name}' ka record delete ho gaya (Owner log mein save kar diya gaya hai)."})
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def payments_list_collect(request):
+    profile = request.user.profile
+    gym = profile.gym
+
+    if request.method == 'GET':
+        payments = Payment.objects.filter(gym=gym).order_by('-payment_date')[:100]
+        return Response(PaymentSerializer(payments, many=True).data)
+
+    member_id = request.data.get('member_id')
+    amount_dec = parse_decimal(request.data.get('amount'))
+    payment_mode = request.data.get('payment_mode', 'cash')
+
+    try:
+        renew_months = int(request.data.get('renew_months', 0) or 0)
+    except (ValueError, TypeError):
+        return Response({'error': 'renew_months valid number hona chahiye.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not member_id or amount_dec is None:
+        return Response({'error': 'Member ID aur valid Amount zaroori hain.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if amount_dec <= Decimal('0'):
+        return Response({'error': 'Amount 0 se zyada hona chahiye.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if payment_mode not in VALID_PAYMENT_MODES:
+        return Response({'error': 'Payment mode sirf "cash" ya "upi" ho sakta hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    plan_fees = amount_dec
+    if renew_months > 0:
+        parsed_fees = parse_decimal(request.data.get('plan_fees'), amount_dec)
+        if parsed_fees is None or parsed_fees < Decimal('0'):
+            return Response({'error': 'plan_fees invalid hai.'}, status=status.HTTP_400_BAD_REQUEST)
+        plan_fees = parsed_fees
+
+    today = timezone.localdate()
+
+    with transaction.atomic():
+        member = Member.objects.select_for_update().filter(id=member_id, gym=gym).first()
+        if not member:
+            return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if renew_months > 0:
+            base_date = member.expiry_date if member.expiry_date >= today else today
+            member.plan_months = renew_months
+            member.expiry_date = add_months(base_date, renew_months)
+            member.fees_amount = plan_fees
+            member.amount_paid = amount_dec
+            member.status = 'active'
+        else:
+            member.amount_paid += amount_dec
+
+        member.save()
+
+        payment = Payment.objects.create(
+            gym=gym,
+            member=member,
+            amount=amount_dec,
+            payment_mode=payment_mode,
+            collected_by=request.user,
+        )
+        payment_id = payment.id
+        payment_serialized = PaymentSerializer(payment).data
+        member_serialized = MemberSerializer(member).data
+        invoice_no = payment.invoice_number
+
+    transaction.on_commit(lambda pid=payment_id: send_payment_invoice_async(pid))
+
+    return Response({
+        'message': f'₹{amount_dec} payment receive ho gayi aur Invoice ({invoice_no}) bhej diya gaya!',
+        'payment': payment_serialized,
+        'member': member_serialized,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def edit_payment(request, pk):
+    profile = request.user.profile
+    gym = profile.gym
+
+    new_mode = request.data.get('payment_mode')
+    if new_mode is not None and new_mode not in VALID_PAYMENT_MODES:
+        return Response({'error': 'Payment mode sirf "cash" ya "upi" ho sakta hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        payment = Payment.objects.select_related('member').select_for_update().filter(id=pk, gym=gym).first()
+        if not payment:
+            return Response({'error': 'Payment record nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+        member = Member.objects.select_for_update().filter(id=payment.member_id, gym=gym).first()
+        if not member:
+            return Response({'error': 'Associated member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+        old_amount = payment.amount
+        old_mode = payment.payment_mode
+
+        new_amount = parse_decimal(request.data.get('amount'), old_amount)
+        if new_amount is None or new_amount < Decimal('0'):
+            return Response({'error': 'Invalid payment amount.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        diff = new_amount - old_amount
+        member.amount_paid = max(member.amount_paid + diff, Decimal('0'))
+        member.save(update_fields=['amount_paid'])
+
+        payment.amount = new_amount
+        if new_mode is not None:
+            payment.payment_mode = new_mode
+        payment.save()
+
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='EDIT_PAYMENT',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=(
+                f"Member '{member.name}' ki payment ({payment.invoice_number}) edit hui: "
+                f'₹{old_amount} ({old_mode}) -> ₹{new_amount} ({payment.payment_mode})'
+            ),
+        )
+        payment_data = PaymentSerializer(payment).data
+
+    return Response({
+        'message': 'Payment update ho gayi (Owner log mein record kar diya gaya hai).',
+        'payment': payment_data,
+    })
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def qr_attendance_checkin(request, gym_id):
+    gym = Gym.objects.filter(id=gym_id).first()
+    if not gym:
+        return Response({'error': 'Invalid Gym QR Code.'}, status=status.HTTP_404_NOT_FOUND)
+
+    today = timezone.localdate()
+    if gym.subscription_status == 'expired' or gym.subscription_expiry < today:
+        return Response({'error': 'Is gym ka system abhi inactive hai.'}, status=status.HTTP_403_FORBIDDEN)
+
+    raw_phone = str(request.data.get('phone', '')).strip()
+    digits = ''.join(filter(str.isdigit, raw_phone))
+    if len(digits) < 10:
+        return Response({'error': 'Kripya apna 10-digit mobile number dalein.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    last_10 = digits[-10:]
+
+    with transaction.atomic():
+        member = Member.objects.select_for_update().filter(gym=gym, phone__endswith=last_10).first()
+        if not member:
+            return Response(
+                {'error': 'Yeh number is gym mein registered nahi hai. Reception par milein.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if member.expiry_date < today and member.status == 'active':
+            member.status = 'expired'
+            member.save(update_fields=['status'])
+
+        already_checked_in = Attendance.objects.filter(gym=gym, member=member, date=today).exists()
+        if not already_checked_in:
+            Attendance.objects.create(gym=gym, member=member, date=today)
+            member.last_attendance_date = today
+            member.save(update_fields=['last_attendance_date'])
+
+    alert_msg = None
+    if member.status == 'expired':
+        alert_msg = f"Aapka plan {member.expiry_date.strftime('%d-%b-%Y')} ko expire ho chuka hai. Kripya renew karein!"
+    elif (member.expiry_date - today).days <= 3:
+        alert_msg = f"Reminder: Aapka plan {member.expiry_date.strftime('%d-%b-%Y')} ko expire ho raha hai."
+
+    return Response({
+        'message': f'Welcome {member.name}! Aaj ki attendance lag gayi hai.',
+        'already_checked_in': already_checked_in,
+        'member_name': member.name,
+        'status': member.status,
+        'expiry_date': member.expiry_date,
+        'pending_due': float(member.pending_due),
+        'alert': alert_msg,
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def today_attendance_list(request):
+    gym = request.user.profile.gym
+    today = timezone.localdate()
+    records = Attendance.objects.filter(gym=gym, date=today).order_by('-time')
+    return Response({
+        'date': today,
+        'total_present': records.count(),
+        'attendances': AttendanceSerializer(records, many=True).data,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def missing_members_list(request):
+    gym = request.user.profile.gym
+    sync_member_statuses(gym)
+    today = timezone.localdate()
+    seven_days_ago = today - timedelta(days=7)
+
+    missing_qs = Member.objects.filter(gym=gym, status='active').filter(
+        Q(last_attendance_date__lte=seven_days_ago)
+        | Q(last_attendance_date__isnull=True, join_date__lte=seven_days_ago)
+    ).order_by('last_attendance_date')
+
+    return Response({
+        'count': missing_qs.count(),
+        'missing_members': MemberSerializer(missing_qs, many=True).data,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsGymOwner])
+def owner_activity_logs(request):
+    gym = request.user.profile.gym
+    logs = ActivityLog.objects.filter(gym=gym).order_by('-timestamp')[:100]
+    return Response(ActivityLogSerializer(logs, many=True).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsGymOwner])
+def trigger_reminders_now(request):
+    stats = run_daily_automations()
+    return Response({
+        'message': 'Saare automatic reminders bhej diye gaye!',
+        'stats': stats,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsGymUser])
+def download_invoice_pdf(request, pk):
+    gym = request.user.profile.gym
+    payment = Payment.objects.select_related('gym', 'member').filter(id=pk, gym=gym).first()
+    if not payment:
+        return Response({'error': 'Invoice nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+    pdf_bytes = generate_invoice_pdf(payment)
+    inv_no = payment.invoice_number or f'INV-{payment.id}'
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{inv_no}.pdf"'
+    return response
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsGymOwner, IsSubscriptionActive])
+def expenses_list_create(request):
+    gym = request.user.profile.gym
+
+    if request.method == 'GET':
+        month_param = request.query_params.get('month')  # format: YYYY-MM
+        today = timezone.localdate()
+
+        year, month = today.year, today.month
+        if month_param and len(month_param) == 7:
+            try:
+                parsed_year, parsed_month = map(int, month_param.split('-'))
+                if 1 <= parsed_month <= 12:
+                    year, month = parsed_year, parsed_month
+            except ValueError:
+                pass
+
+        expenses_qs = Expense.objects.filter(
+            gym=gym,
+            expense_date__year=year,
+            expense_date__month=month,
+        ).order_by('-expense_date', '-created_at')
+
+        total_expenses = expenses_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        total_revenue = Payment.objects.filter(
+            gym=gym,
+            payment_date__year=year,
+            payment_date__month=month,
+        ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        net_profit = total_revenue - total_expenses
+
+        return Response({
+            'month': f'{year}-{month:02d}',
+            'total_revenue': float(total_revenue),
+            'total_expenses': float(total_expenses),
+            'net_profit': float(net_profit),
+            'expenses': ExpenseSerializer(expenses_qs, many=True).data,
+        })
+
+    serializer = ExpenseSerializer(data=request.data)
+    if serializer.is_valid():
+        expense = serializer.save(gym=gym, created_by=request.user)
+        return Response({
+            'message': f"'{expense.title}' (₹{expense.amount}) kharcha save ho gaya!",
+            'expense': ExpenseSerializer(expense).data,
+        }, status=status.HTTP_201_CREATED)
+
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsGymOwner, IsSubscriptionActive])
+def expense_detail(request, pk):
+    profile = request.user.profile
+    gym = profile.gym
+
+    with transaction.atomic():
+        expense = Expense.objects.filter(id=pk, gym=gym).first()
+        if not expense:
+            return Response({'error': 'Expense record nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+        title = expense.title
+        amount = expense.amount
+        expense.delete()
+
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='DELETE_EXPENSE',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=f"Kharcha '{title}' (₹{amount}) delete kiya gaya.",
+        )
+
+    return Response({'message': f"'{title}' delete ho gaya."})
