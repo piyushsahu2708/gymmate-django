@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Dumbbell, Phone, Lock, Loader2 } from 'lucide-react';
 import api from '../api';
-import { applyGymBranding } from '../utils/branding';
+import {
+  applyGymBranding,
+  getStoredBranding,
+  loadTenantBrandingFromUrl,
+  resolveLogoUrl,
+} from '../utils/branding';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -10,6 +15,13 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [branding, setBranding] = useState(() => getStoredBranding());
+
+  useEffect(() => {
+    loadTenantBrandingFromUrl().then((b) => {
+      if (b) setBranding(b);
+    });
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -42,10 +54,11 @@ export default function Login() {
         localStorage.setItem('user', JSON.stringify(userData));
       }
 
-      if (userData?.gym_id) {
+      if (userData?.gym_id || userData?.gym_name) {
         applyGymBranding({
           id: userData.gym_id,
           gym_name: userData.gym_name,
+          logo_url: userData.logo_url || null,
         });
       }
       navigate('/');
@@ -61,17 +74,33 @@ export default function Login() {
     }
   };
 
+  const displayName = branding?.gym_name || 'GymMate';
+  const logoSrc = resolveLogoUrl(branding);
+
   return (
     <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl">
         <div className="flex items-center justify-center gap-2.5 mb-2">
-          <div className="bg-emerald-500 p-2.5 rounded-xl text-slate-950">
-            <Dumbbell className="w-6 h-6" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">GymMate</h1>
+          {logoSrc ? (
+            <img
+              src={logoSrc}
+              alt={displayName}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              className="w-11 h-11 rounded-xl object-contain bg-white p-1 border border-slate-700"
+            />
+          ) : (
+            <div className="bg-emerald-500 p-2.5 rounded-xl text-slate-950">
+              <Dumbbell className="w-6 h-6" />
+            </div>
+          )}
+          <h1 className="text-2xl font-bold tracking-tight">{displayName}</h1>
         </div>
         <p className="text-center text-slate-400 text-sm mb-6">
-          Apne gym dashboard mein login karein
+          {branding?.gym_name
+            ? `${branding.gym_name} dashboard mein login karein`
+            : 'Apne gym dashboard mein login karein'}
         </p>
 
         {error && (

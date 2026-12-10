@@ -2,9 +2,10 @@ from django.urls import path
 from . import views, pwa, phase2_views, phase3_views, phase4_views
 
 urlpatterns = [
-    # Auth & Gym Profile
+    # Auth & Gym Profile / White-Label Branding
     path('auth/signup/', views.owner_signup, name='owner_signup'),
     path('auth/login/', views.login_user, name='login_user'),
+    path('gym/branding/', views.public_gym_branding, name='public_gym_branding'),
     path('gym/profile/', views.gym_profile, name='gym_profile'),
     path('gym/custom-settings/', phase3_views.gym_custom_settings, name='gym_custom_settings'),
     path('gym/branches/', phase4_views.gym_branches_view, name='gym_branches_view'),
@@ -32,6 +33,7 @@ urlpatterns = [
 
     # Dynamic PWA Branding (Gym-specific Manifest & Icons)
     path('pwa/<int:gym_id>/manifest.json', pwa.pwa_manifest, name='pwa_manifest'),
+    path('pwa/slug/<slug:slug>/manifest.json', pwa.pwa_manifest_by_slug, name='pwa_manifest_by_slug'),
     path('pwa/<int:gym_id>/icon/<int:size>.png', pwa.pwa_icon, name='pwa_icon'),
 
     # Dashboard & Members (Static routes before <int:pk>/)
@@ -40,13 +42,13 @@ urlpatterns = [
     path('members/bulk-add/', views.bulk_add_members, name='bulk_add_members'),
     path('members/missing/', views.missing_members_list, name='missing_members_list'),
     path('members/export/', views.export_members, name='export_members'),
+    path('export-members/', views.export_members, name='export_members_alt'),
     path('members/recycle-bin/', phase2_views.recycle_bin_members, name='recycle_bin_members'),
     path('members/<int:pk>/', views.member_detail, name='member_detail'),
     path('members/<int:pk>/restore/', phase2_views.restore_member, name='restore_member'),
     path('members/<int:pk>/permanent-delete/', phase2_views.permanent_delete_member, name='permanent_delete_member'),
     path('members/<int:pk>/payments/', views.member_payment_history, name='member_payment_history'),
     path('members/<int:pk>/freeze/', views.member_freeze_view, name='member_freeze_view'),
-    path('export-members/', views.export_members, name='export_members_alt'),
     path('members/<int:pk>/attendance-calendar/', phase2_views.member_attendance_calendar, name='member_attendance_calendar'),
 
     # Payments, Renewals, Refunds & PDF Invoice Download

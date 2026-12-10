@@ -47,6 +47,27 @@ from .serializers import (
 )
 
 VALID_PAYMENT_MODES = {'cash', 'upi'}
+ALLOWED_LOGO_EXTS = {'.png', '.jpg', '.jpeg', '.webp'}
+ALLOWED_LOGO_MIME_TYPES = {'image/png', 'image/jpeg', 'image/jpg', 'image/webp'}
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+
+def _validate_logo_upload(logo_file):
+    if not logo_file:
+        return None
+    if logo_file.size > MAX_LOGO_BYTES:
+        return 'Logo size 2 MB ya usse kam hona chahiye.'
+    filename = (getattr(logo_file, 'name', '') or '').lower()
+    if not any(filename.endswith(ext) for ext in ALLOWED_LOGO_EXTS):
+        return 'Sirf PNG, JPG/JPEG ya WEBP logo file allowed hai.'
+    content_type = (getattr(logo_file, 'content_type', '') or '').lower()
+    if content_type and content_type not in ALLOWED_LOGO_MIME_TYPES:
+        return 'Invalid logo image format.'
+    return None
+
+
+def _gym_slug(gym_name):
+    return ''.join(c.lower() if c.isalnum() else '-' for c in str(gym_name or '')).strip('-')
 
 
 def get_tokens_for_profile(profile):
@@ -214,6 +235,36 @@ def login_user(request):
     }, status=status.HTTP_200_OK)
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_gym_branding(request):
+    gym_id = request.query_params.get('gym_id')
+    slug = (request.query_params.get('slug') or '').strip().lower()
+
+    gym = None
+    if gym_id and str(gym_id).isdigit():
+        gym = Gym.objects.filter(id=int(gym_id)).first()
+    elif slug:
+        for g in Gym.objects.all().only('id', 'gym_name'):
+            if _gym_slug(g.gym_name) == slug or str(g.id) == slug:
+                gym = Gym.objects.filter(id=g.id).first()
+                break
+
+    if not gym:
+        return Response({'error': 'Gym branding not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    data = GymSerializer(gym, context={'request': request}).data
+    return Response({
+        'gym_id': gym.id,
+        'gym_name': gym.gym_name,
+        'slug': _gym_slug(gym.gym_name),
+        'logo_url': data.get('logo_url'),
+        'phone': gym.phone,
+        'email': gym.email,
+        'address': gym.address,
+    })
+
+
 @api_view(['GET', 'PUT', 'PATCH'])
 @permission_classes([IsGymUser])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
@@ -228,14 +279,38 @@ def gym_profile(request):
         })
 
     if profile.role != 'owner':
-        return Response({'error': 'Sirf Gym Owner hi profile update kar sakta hai.'}, status=status.HTTP_403_FORBIDDEN)
+        return Response({'error': 'Sirf Gym Owner hi profile ya branding update kar sakta hai.'}, status=status.HTTP_403_FORBIDDEN)
+
+    if 'gym_name' in request.data:
+        cleaned_name = str(request.data.get('gym_name') or '').strip()
+        if not cleaned_name:
+            return Response({'error': 'Gym name khali nahi ho sakta.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(cleaned_name) > 80:
+            return Response({'error': 'Gym name 80 characters ke andar hona chahiye.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    logo_file = request.FILES.get('logo')
+    logo_err = _validate_logo_upload(logo_file)
+    if logo_err:
+        return Response({'error': logo_err}, status=status.HTTP_400_BAD_REQUEST)
+
+    if request.data.get('remove_logo') in {True, 'true', 'True', '1', 1} and not logo_file:
+        if gym.logo:
+            gym.logo.delete(save=False)
+        gym.logo = None
+        gym.save(update_fields=['logo'])
 
     serializer = GymSerializer(gym, data=request.data, partial=True, context={'request': request})
     if serializer.is_valid():
-        serializer.save()
+        updated_gym = serializer.save()
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='UPDATE_BRANDING',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=f"Gym profile/branding update hui: '{updated_gym.gym_name}'.",
+        )
         return Response({
-            'message': 'Gym profile update ho gayi!',
-            'gym': serializer.data,
+            'message': 'Gym profile aur branding update ho gayi!',
+            'gym': GymSerializer(updated_gym, context={'request': request}).data,
         })
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

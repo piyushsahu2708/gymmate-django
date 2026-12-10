@@ -1,126 +1,167 @@
-from io import BytesIO
-from PIL import Image, ImageDraw, ImageFont
+import io
 from django.http import HttpResponse, JsonResponse
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from django.views.decorators.cache import cache_control
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .models import Gym
 
-ALLOWED_LOGO_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
-MAX_LOGO_SIZE_BYTES = 2 * 1024 * 1024  # 2 MB
+
+def _resolve_gym(gym_id=None, slug=None):
+    if gym_id is not None:
+        return Gym.objects.filter(id=gym_id).first()
+    if slug:
+        clean_slug = str(slug).strip().lower()
+        for g in Gym.objects.all().only('id', 'gym_name'):
+            generated = ''.join(c.lower() if c.isalnum() else '-' for c in (g.gym_name or '')).strip('-')
+            if generated == clean_slug or str(g.id) == clean_slug:
+                return Gym.objects.filter(id=g.id).first()
+    return None
 
 
-def validate_and_optimize_logo(uploaded_file):
-    """2MB aur format check karta hai, aur image ko clean 512x512 PNG mein optimize karta hai."""
-    if uploaded_file.size > MAX_LOGO_SIZE_BYTES:
-        return None, 'Logo file size 2 MB se kam honi chahiye.'
+def _build_square_icon(gym, size):
+    theme_hex = '#10b981'
+    bg_color = (15, 23, 42, 255)
+    accent_color = (16, 185, 129, 255)
 
-    name_lower = (uploaded_file.name or '').lower()
-    if not any(name_lower.endswith(ext) for ext in ALLOWED_LOGO_EXTENSIONS):
-        return None, 'Sirf PNG, JPG, JPEG ya WEBP logo allowed hai.'
-
-    try:
-        img = Image.open(uploaded_file)
-        img = img.convert('RGBA')
-        img.thumbnail((512, 512), Image.Resampling.LANCZOS)
-
-        canvas = Image.new('RGBA', (512, 512), (15, 23, 42, 0))
-        offset = ((512 - img.width) // 2, (512 - img.height) // 2)
-        canvas.paste(img, offset, img)
-
-        buffer = BytesIO()
-        canvas.save(buffer, format='PNG', optimize=True)
-        buffer.seek(0)
-        return buffer, None
-    except Exception:
-        return None, 'Valid image file upload karein.'
-
-
-def _generate_fallback_icon(gym_name, size):
-    img = Image.new('RGBA', (size, size), (15, 23, 42, 255))
-    draw = ImageDraw.Draw(img)
-    pad = int(size * 0.1)
-    draw.rounded_rectangle(
-        [pad, pad, size - pad, size - pad],
-        radius=int(size * 0.2),
-        fill=(16, 185, 129, 255),
-    )
-    letter = (gym_name or 'G').strip()[:1].upper()
-    try:
-        font = ImageFont.truetype('arial.ttf', int(size * 0.45))
-    except Exception:
-        font = ImageFont.load_default()
-    bbox = draw.textbbox((0, 0), letter, font=font)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    draw.text(((size - tw) / 2, (size - th) / 2 - bbox[1]), letter, fill=(2, 6, 23, 255), font=font)
-    return img
-
-
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def pwa_icon(request, gym_id, size):
-    if size not in {180, 192, 512}:
-        size = 192
-
-    gym = Gym.objects.filter(id=gym_id).first()
-    if not gym:
-        img = _generate_fallback_icon('G', size)
-    elif gym.logo and gym.logo.storage.exists(gym.logo.name):
-        try:
-            with gym.logo.open('rb') as f:
-                logo_img = Image.open(f).convert('RGBA')
-                logo_img.thumbnail((size, size), Image.Resampling.LANCZOS)
-                img = Image.new('RGBA', (size, size), (15, 23, 42, 255))
-                offset = ((size - logo_img.width) // 2, (size - logo_img.height) // 2)
-                img.paste(logo_img, offset, logo_img)
-        except Exception:
-            img = _generate_fallback_icon(gym.gym_name, size)
-    else:
-        img = _generate_fallback_icon(gym.gym_name, size)
-
-    out = BytesIO()
-    img.save(out, format='PNG', optimize=True)
-    out.seek(0)
-
-    response = HttpResponse(out.getvalue(), content_type='image/png')
-    response['Cache-Control'] = 'public, max-age=86400'
-    return response
-
-
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def pwa_manifest(request, gym_id):
-    gym = Gym.objects.filter(id=gym_id).first()
-    gym_name = gym.gym_name if gym else 'GymMate'
-    short_name = gym_name[:12].strip() or 'GymMate'
-    version = int(gym.created_at.timestamp()) if gym else 1
     if gym and gym.logo:
-        version = abs(hash(gym.logo.name)) % 1000000
+        try:
+            gym.logo.open('rb')
+            with Image.open(gym.logo) as src:
+                img = ImageOps.exif_transpose(src).convert('RGBA')
+                # Pad cleanly into a square without distorting aspect ratio
+                max_side = max(img.width, img.height)
+                square_bg = Image.new('RGBA', (max_side, max_side), (255, 255, 255, 255))
+                offset = ((max_side - img.width) // 2, (max_side - img.height) // 2)
+                square_bg.paste(img, offset, img if img.mode == 'RGBA' else None)
+                pad = max(1, int(size * 0.08))
+                inner = square_bg.resize((size - pad * 2, size - pad * 2), Image.Resampling.LANCZOS)
+                canvas = Image.new('RGBA', (size, size), (255, 255, 255, 255))
+                canvas.paste(inner, (pad, pad), inner)
+                return canvas
+        except Exception:
+            pass
 
-    base = request.build_absolute_uri('/').rstrip('/')
-    manifest = {
+    # Safe default branded icon placeholder
+    canvas = Image.new('RGBA', (size, size), bg_color)
+    draw = ImageDraw.Draw(canvas)
+    margin = max(4, int(size * 0.12))
+    radius = max(8, int(size * 0.22))
+    draw.rounded_rectangle(
+        [margin, margin, size - margin, size - margin],
+        radius=radius,
+        fill=accent_color,
+    )
+
+    label = ((gym.gym_name if gym and gym.gym_name else 'GM').strip()[:2]).upper()
+    font = ImageFont.load_default()
+    bbox = draw.textbbox((0, 0), label, font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    if tw > 0 and th > 0:
+        scale = max(1, int((size * 0.36) / max(tw, th)))
+        try:
+            font = ImageFont.truetype('DejaVuSans-Bold.ttf', max(12, int(size * 0.28)))
+        except Exception:
+            font = ImageFont.load_default()
+        bbox = draw.textbbox((0, 0), label, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    draw.text(
+        ((size - tw) / 2, (size - th) / 2),
+        label,
+        fill=(2, 6, 23, 255),
+        font=font,
+    )
+    return canvas
+
+
+def _manifest_payload(gym, request):
+    gym_name = (gym.gym_name if gym and gym.gym_name else 'GymMate').strip()
+    short_name = gym_name[:12] if len(gym_name) > 12 else gym_name
+    version_tag = '1'
+    if gym and gym.logo and getattr(gym.logo, 'name', None):
+        version_tag = str(abs(hash(gym.logo.name)) % 100000) + f'-{len(gym_name)}'
+
+    base_url = request.build_absolute_uri('/').rstrip('/')
+    gym_id = gym.id if gym else 0
+
+    icon_180 = f'{base_url}/api/pwa/{gym_id}/icon/180.png?v={version_tag}'
+    icon_192 = f'{base_url}/api/pwa/{gym_id}/icon/192.png?v={version_tag}'
+    icon_512 = f'{base_url}/api/pwa/{gym_id}/icon/512.png?v={version_tag}'
+
+    return {
+        'id': f'/gym/{gym_id}/',
         'name': gym_name,
         'short_name': short_name,
-        'description': f'{gym_name} - Gym Management App',
-        'start_url': '/',
+        'description': f'{gym_name} Member & Gym Management App',
+        'start_url': f'/?gym_id={gym_id}',
+        'scope': '/',
         'display': 'standalone',
         'background_color': '#020617',
         'theme_color': '#10b981',
         'icons': [
             {
-                'src': f'{base}/api/pwa/{gym_id}/icon/192.png?v={version}',
+                'src': icon_192,
                 'sizes': '192x192',
                 'type': 'image/png',
-                'purpose': 'any maskable',
+                'purpose': 'any',
             },
             {
-                'src': f'{base}/api/pwa/{gym_id}/icon/512.png?v={version}',
+                'src': icon_192,
+                'sizes': '192x192',
+                'type': 'image/png',
+                'purpose': 'maskable',
+            },
+            {
+                'src': icon_512,
                 'sizes': '512x512',
                 'type': 'image/png',
-                'purpose': 'any maskable',
+                'purpose': 'any',
+            },
+            {
+                'src': icon_512,
+                'sizes': '512x512',
+                'type': 'image/png',
+                'purpose': 'maskable',
+            },
+            {
+                'src': icon_180,
+                'sizes': '180x180',
+                'type': 'image/png',
+                'purpose': 'any',
             },
         ],
     }
-    response = JsonResponse(manifest, content_type='application/manifest+json')
-    response['Cache-Control'] = 'no-cache'
-    return response
+
+
+@cache_control(no_cache=True, must_revalidate=True)
+def pwa_manifest(request, gym_id):
+    gym = _resolve_gym(gym_id=gym_id)
+    if not gym:
+        return JsonResponse({'error': 'Gym tenant not found.'}, status=404)
+    data = _manifest_payload(gym, request)
+    resp = JsonResponse(data)
+    resp['Content-Type'] = 'application/manifest+json; charset=utf-8'
+    return resp
+
+
+@cache_control(no_cache=True, must_revalidate=True)
+def pwa_manifest_by_slug(request, slug):
+    gym = _resolve_gym(slug=slug)
+    if not gym:
+        return JsonResponse({'error': 'Gym tenant not found.'}, status=404)
+    data = _manifest_payload(gym, request)
+    resp = JsonResponse(data)
+    resp['Content-Type'] = 'application/manifest+json; charset=utf-8'
+    return resp
+
+
+@cache_control(no_cache=True, must_revalidate=True)
+def pwa_icon(request, gym_id, size):
+    allowed_sizes = {180, 192, 512}
+    target_size = size if size in allowed_sizes else 192
+    gym = _resolve_gym(gym_id=gym_id)
+    icon_img = _build_square_icon(gym, target_size)
+
+    buf = io.BytesIO()
+    icon_img.save(buf, format='PNG', optimize=True)
+    buf.seek(0)
+    return HttpResponse(buf.getvalue(), content_type='image/png')
