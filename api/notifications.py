@@ -4,6 +4,7 @@ from datetime import timedelta
 from fpdf import FPDF
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
+from django.db import transaction
 from django.utils import timezone
 from django.db.models import Q
 
@@ -200,6 +201,7 @@ def _deliver_invoice_task(payment_id):
     from .models import Payment
     payment = Payment.objects.select_related('gym', 'member').filter(id=payment_id).first()
     if not payment:
+        print(f"[Invoice Skipped] Payment ID {payment_id} not found")
         return
 
     gym = payment.gym
@@ -252,9 +254,12 @@ def _deliver_invoice_task(payment_id):
 
 
 def send_payment_invoice_async(payment_id):
-    thread = threading.Thread(target=_deliver_invoice_task, args=(payment_id,))
-    thread.daemon = True
-    thread.start()
+    def _start_thread():
+        thread = threading.Thread(target=_deliver_invoice_task, args=(payment_id,))
+        thread.daemon = True
+        thread.start()
+
+    transaction.on_commit(_start_thread)
 
 
 def run_daily_automations():
