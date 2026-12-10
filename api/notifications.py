@@ -155,7 +155,7 @@ def send_html_email(to_email, subject, plain_text, html_content, pdf_attachment=
     webhook_url = os.environ.get('GOOGLE_MAIL_WEBHOOK_URL', '').strip()
 
     # 1. Fast HTTPS delivery via Google Apps Script (Render par kabhi block nahi hota)
-    if not using_own and webhook_url:
+    if webhook_url:
         try:
             payload = {
                 "secret": "gymmate-mail-2026",
