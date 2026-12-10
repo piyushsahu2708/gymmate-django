@@ -85,6 +85,7 @@ export default function Members() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkFeedback, setBulkFeedback] = useState(null);
 
   // Payment History & Partial Payment Modal
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -166,11 +167,20 @@ export default function Members() {
 
       showToast(`Members ${format.toUpperCase()} file download ho gayi!`);
     } catch (err) {
-      if (err.response?.status === 403) {
-        setError('Sirf Gym Owner hi members export kar sakta hai.');
-      } else {
-        setError('Export fail ho gaya. Dobara try karein.');
+      let msg = 'Export fail ho gaya. Dobara try karein.';
+      const blobData = err.response?.data;
+      if (blobData instanceof Blob) {
+        try {
+          const text = await blobData.text();
+          const parsed = JSON.parse(text);
+          msg = parsed?.error || parsed?.detail || msg;
+        } catch {
+          // keep default message
+        }
+      } else if (err.response?.data?.error) {
+        msg = err.response.data.error;
       }
+      setError(msg);
     } finally {
       setExporting('');
     }
@@ -389,36 +399,125 @@ export default function Members() {
     }
   };
 
-  const handleBulkImport = async (e) => {
-    e.preventDefault();
-    const lines = bulkText
+  const parseBulkLines = (rawText) => {
+    const lines = String(rawText || '')
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
 
-    if (lines.length === 0) return;
+    return lines.map((line, idx) => {
+      const lower = line.toLowerCase();
+      if (idx === 0 && lower.startsWith('name') && lower.includes('phone')) {
+        return { skipHeader: true, lineNumber: idx + 1 };
+      }
 
-    const parsed = lines.map((line) => {
       const parts = line.split(',').map((p) => p.trim());
+      const name = parts[0] || '';
+      const digits = (parts[1] || '').replace(/\D/g, '');
+      const phone = digits.length >= 10 ? digits.slice(-10) : parts[1] || '';
+      const planMonths = Number(parts[2] || 1);
+      const feesAmount = Number(parts[3] ?? 1000);
+      const amountPaid = Number(parts[4] ?? parts[3] ?? 1000);
+      const email = parts[5] || '';
+
+      const issues = [];
+      if (!name) issues.push('Name missing');
+      if (phone.length < 10) issues.push('Valid 10-digit phone chahiye');
+      if (!Number.isFinite(planMonths) || planMonths < 1) issues.push('Plan months >= 1');
+      if (!Number.isFinite(feesAmount) || feesAmount < 0) issues.push('Fees invalid');
+      if (!Number.isFinite(amountPaid) || amountPaid < 0) issues.push('Paid invalid');
+
       return {
-        name: parts[0] || '',
-        phone: parts[1] || '',
-        plan_months: Number(parts[2] || 1),
-        fees_amount: Number(parts[3] || 1000),
-        amount_paid: Number(parts[4] ?? parts[3] ?? 1000),
-        email: parts[5] || '',
+        lineNumber: idx + 1,
+        name,
+        phone,
+        plan_months: Number.isFinite(planMonths) && planMonths >= 1 ? planMonths : 1,
+        fees_amount: Number.isFinite(feesAmount) ? feesAmount : 0,
+        amount_paid: Number.isFinite(amountPaid) ? amountPaid : 0,
+        email,
+        issues,
+        valid: issues.length === 0,
       };
     });
+  };
+
+  const bulkPreviewRows = parseBulkLines(bulkText).filter((r) => !r.skipHeader);
+  const validBulkCount = bulkPreviewRows.filter((r) => r.valid).length;
+  const invalidBulkCount = bulkPreviewRows.length - validBulkCount;
+
+  const handleDownloadSampleCsv = () => {
+    const sample = [
+      'Name,Phone,PlanMonths,Fees,Paid,Email',
+      'Amit Sharma,9876543210,3,2500,2500,amit@gmail.com',
+      'Rohit Patil,9123456789,1,1000,800,',
+    ].join('\n');
+    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'GymMate_bulk_sample.csv');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const handleBulkFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkFeedback(null);
+
+    if (file.name.toLowerCase().endsWith('.csv') || file.name.toLowerCase().endsWith('.txt')) {
+      const text = await file.text();
+      setBulkText(text);
+    } else {
+      setError('CSV ya TXT file chunein (ya Excel se copy-paste karein).');
+    }
+    e.target.value = '';
+  };
+
+  const handleBulkImport = async (e) => {
+    e.preventDefault();
+    const readyRows = bulkPreviewRows.filter((r) => r.valid);
+    if (readyRows.length === 0) {
+      setBulkFeedback({ type: 'error', text: 'Kam se kam ek valid member line honi chahiye.' });
+      return;
+    }
+
+    const payloadMembers = readyRows.map(
+      ({ name, phone, plan_months, fees_amount, amount_paid, email }) => ({
+        name,
+        phone,
+        plan_months,
+        fees_amount,
+        amount_paid,
+        email,
+      })
+    );
 
     setBulkSaving(true);
+    setBulkFeedback(null);
     try {
-      const res = await api.post('/members/bulk-add/', { members: parsed });
-      showToast(res.data.message || `${res.data.created_count} members add ho gaye!`);
-      setBulkText('');
-      setBulkOpen(false);
+      const res = await api.post('/members/bulk-add/', { members: payloadMembers });
+      const created = res.data?.created_count ?? readyRows.length;
+      const backendErrors = res.data?.errors || [];
+      showToast(res.data?.message || `${created} members import ho gaye!`);
+
+      if (backendErrors.length > 0) {
+        setBulkFeedback({
+          type: 'warn',
+          text: `${created} members add hue. Kuch rows skip huin: ${backendErrors.join(' | ')}`,
+        });
+      } else {
+        setBulkText('');
+        setBulkOpen(false);
+      }
       fetchMembers(search, statusFilter);
     } catch (err) {
-      setError(err.response?.data?.error || 'Bulk import fail ho gaya.');
+      setBulkFeedback({
+        type: 'error',
+        text: err.response?.data?.error || 'Bulk import fail ho gaya.',
+      });
     } finally {
       setBulkSaving(false);
     }
@@ -1080,40 +1179,131 @@ export default function Members() {
 
       {/* Bulk Add Modal */}
       {bulkOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6">
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-bold">Purane Register se Bulk Import</h3>
+              <div>
+                <h3 className="text-lg font-bold">Purane Register se Bulk Import</h3>
+                <p className="text-xs text-slate-400">
+                  CSV/TXT file upload karein ya har line mein 1 member likhein
+                </p>
+              </div>
               <button
-                onClick={() => setBulkOpen(false)}
+                onClick={() => {
+                  setBulkOpen(false);
+                  setBulkFeedback(null);
+                }}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-400 mb-3">
-              Har line mein 1 member likhein (comma se alag karke):<br />
-              <code className="text-emerald-400">
-                Name, Phone, PlanMonths, Fees, Paid, Email(optional)
+
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+              <code className="text-emerald-400 bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                Name, Phone(10-digit), PlanMonths, Fees, Paid, Email(optional)
               </code>
-            </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleCsv}
+                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium cursor-pointer"
+                >
+                  Sample CSV
+                </button>
+                <label className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded-lg font-medium cursor-pointer">
+                  Upload CSV
+                  <input
+                    type="file"
+                    accept=".csv,.txt"
+                    onChange={handleBulkFileChange}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {bulkFeedback && (
+              <div
+                className={`mb-3 p-3 rounded-xl text-xs border ${
+                  bulkFeedback.type === 'error'
+                    ? 'bg-red-500/15 border-red-500/30 text-red-300'
+                    : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                }`}
+              >
+                {bulkFeedback.text}
+              </div>
+            )}
+
             <form onSubmit={handleBulkImport} className="space-y-3">
               <textarea
-                rows={6}
+                rows={5}
                 required
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
                 placeholder={`Amit Sharma, 9876543210, 3, 2500, 2500, amit@gmail.com\nRohit Patil, 9123456789, 1, 1000, 800`}
                 className="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
               />
-              <button
-                type="submit"
-                disabled={bulkSaving}
-                className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {bulkSaving && <Loader2 className="w-4 h-4 animate-spin" />}
-                Saare Members Import Karein
-              </button>
+
+              {bulkPreviewRows.length > 0 && (
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium">
+                      Preview ({bulkPreviewRows.length} rows)
+                    </span>
+                    <div className="flex gap-3">
+                      <span className="text-emerald-400 font-semibold">Valid: {validBulkCount}</span>
+                      {invalidBulkCount > 0 && (
+                        <span className="text-rose-400 font-semibold">
+                          Fix Needed: {invalidBulkCount}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-36 overflow-y-auto divide-y divide-slate-800/80 text-xs">
+                    {bulkPreviewRows.map((row) => (
+                      <div key={row.lineNumber} className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-slate-200 truncate">
+                          <strong className="text-slate-500">#{row.lineNumber}</strong>{' '}
+                          {row.name || '(No Name)'} • {row.phone || '(No Phone)'} • {row.plan_months}M •
+                          ₹{row.amount_paid}/₹{row.fees_amount}
+                        </span>
+                        {row.valid ? (
+                          <span className="text-emerald-400 shrink-0 font-medium">Ready</span>
+                        ) : (
+                          <span className="text-rose-400 shrink-0 font-medium">
+                            {row.issues.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkText('');
+                    setBulkFeedback(null);
+                  }}
+                  className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-xl cursor-pointer"
+                >
+                  Clear
+                </button>
+                <button
+                  type="submit"
+                  disabled={bulkSaving || validBulkCount === 0}
+                  className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {bulkSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {validBulkCount > 0
+                    ? `${validBulkCount} Valid Members Import Karein`
+                    : 'Saare Members Import Karein'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
