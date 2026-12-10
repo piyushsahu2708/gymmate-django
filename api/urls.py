@@ -1,13 +1,24 @@
 from django.urls import path
-from . import views, pwa, phase2_views
+from . import views, pwa, phase2_views, phase3_views
 
 urlpatterns = [
     # Auth & Gym Profile
     path('auth/signup/', views.owner_signup, name='owner_signup'),
     path('auth/login/', views.login_user, name='login_user'),
     path('gym/profile/', views.gym_profile, name='gym_profile'),
+    path('gym/custom-settings/', phase3_views.gym_custom_settings, name='gym_custom_settings'),
     path('gym/staff/', views.manage_staff, name='manage_staff'),
     path('staff/login-history/', phase2_views.staff_login_history, name='staff_login_history'),
+    path('staff/attendance/', phase3_views.staff_attendance_view, name='staff_attendance_view'),
+    path('staff/salaries/', phase3_views.staff_salary_view, name='staff_salary_view'),
+
+    # Custom Plans & Analytics
+    path('plans/', phase3_views.custom_plans_view, name='custom_plans_view'),
+    path('analytics/business/', phase3_views.business_analytics, name='business_analytics'),
+
+    # Birthdays & Notification Logs
+    path('notifications/birthdays/', phase3_views.birthdays_and_notifications, name='birthdays_and_notifications'),
+    path('notifications/<int:pk>/retry/', phase3_views.retry_notification, name='retry_notification'),
 
     # Dynamic PWA Branding (Gym-specific Manifest & Icons)
     path('pwa/<int:gym_id>/manifest.json', pwa.pwa_manifest, name='pwa_manifest'),

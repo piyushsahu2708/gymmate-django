@@ -8,6 +8,7 @@ import {
   IndianRupee,
   QrCode,
   BarChart3,
+  TrendingUp,
   Wallet,
   Settings,
   LogOut,
@@ -53,6 +54,7 @@ export default function Layout({ children, title }) {
     { to: '/cash-closing', label: 'Daily Cash Closing', icon: IndianRupee },
     { to: '/attendance', label: 'QR Attendance', icon: QrCode },
     { to: '/reports', label: 'Reports & Tools', icon: BarChart3 },
+    { to: '/insights', label: 'Insights & Plans', icon: TrendingUp },
     ...(isOwner ? [{ to: '/expenses', label: 'Expenses & Profit', icon: Wallet }] : []),
     { to: '/settings', label: 'Gym Settings', icon: Settings },
   ];

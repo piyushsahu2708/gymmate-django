@@ -12,7 +12,7 @@ def default_current_time():
     return timezone.localtime().time()
 
 
-# 1. Gyms Table (Har Gym ka alag data, branding, aur apna Email/WhatsApp setup)
+# 1. Gyms Table (Har Gym ka alag data, branding, settings, aur apna Email/WhatsApp setup)
 class Gym(models.Model):
     STATUS_CHOICES = (
         ('trial', 'Free Trial'),
@@ -27,6 +27,15 @@ class Gym(models.Model):
     address = models.TextField(blank=True, null=True)
     logo = models.ImageField(upload_to='gym_logos/', blank=True, null=True)
     upi_id = models.CharField(max_length=100, blank=True, null=True)
+
+    # Gym timings, holidays, invoice & GST settings
+    opening_time = models.CharField(max_length=20, blank=True, default='06:00')
+    closing_time = models.CharField(max_length=20, blank=True, default='22:00')
+    weekly_holiday = models.CharField(max_length=30, blank=True, default='Sunday')
+    invoice_prefix = models.CharField(max_length=20, blank=True, default='INV')
+    gst_number = models.CharField(max_length=30, blank=True, default='')
+    gst_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    language = models.CharField(max_length=20, blank=True, default='hinglish')
 
     # Har Gym Owner ka apna Gmail & WhatsApp API setup (Optional)
     smtp_email = models.EmailField(blank=True, null=True)
@@ -77,6 +86,7 @@ class Member(models.Model):
     phone = models.CharField(max_length=15)
     email = models.EmailField(blank=True, null=True)
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, default='')
+    date_of_birth = models.DateField(blank=True, null=True)
     emergency_contact = models.CharField(max_length=20, blank=True, default='')
     profile_photo = models.ImageField(upload_to='member_photos/', blank=True, null=True)
     plan_months = models.IntegerField(default=1)
@@ -289,3 +299,86 @@ class StaffLoginHistory(models.Model):
 
     def __str__(self):
         return f"{self.staff_name} ({self.role}) - {self.login_time}"
+
+
+# 12. Staff Attendance Table
+class StaffAttendance(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='staff_attendances')
+    staff = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='attendances')
+    date = models.DateField(default=timezone.localdate)
+    check_in = models.TimeField(default=default_current_time)
+    check_out = models.TimeField(blank=True, null=True)
+    is_late = models.BooleanField(default=False)
+    notes = models.CharField(max_length=255, blank=True, default='')
+
+    class Meta:
+        unique_together = ('gym', 'staff', 'date')
+        ordering = ['-date', '-check_in']
+
+    def __str__(self):
+        return f"{self.staff.name} - {self.date}"
+
+
+# 13. Staff Salary Records Table
+class StaffSalary(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='staff_salaries')
+    staff = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='salaries')
+    month = models.CharField(max_length=7)  # YYYY-MM
+    base_salary = models.DecimalField(max_digits=10, decimal_places=2)
+    deductions = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    bonus = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    net_paid = models.DecimalField(max_digits=10, decimal_places=2)
+    paid_on = models.DateField(default=timezone.localdate)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-month', '-created_at']
+
+    def __str__(self):
+        return f"{self.staff.name} ({self.month}) - ₹{self.net_paid}"
+
+
+# 14. Custom Membership Plans Table
+class MembershipPlan(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='custom_plans')
+    name = models.CharField(max_length=120)
+    duration_months = models.IntegerField(default=1)
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    description = models.CharField(max_length=255, blank=True, default='')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['duration_months', 'price']
+
+    def __str__(self):
+        return f"{self.name} (₹{self.price})"
+
+
+# 15. Notification History & Retry Log Table
+class NotificationLog(models.Model):
+    CHANNEL_CHOICES = (
+        ('email', 'Email'),
+        ('whatsapp', 'WhatsApp'),
+    )
+    STATUS_CHOICES = (
+        ('sent', 'Sent'),
+        ('failed', 'Failed'),
+    )
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='notification_logs')
+    member = models.ForeignKey(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name='notifications')
+    category = models.CharField(max_length=50, default='general')
+    channel = models.CharField(max_length=15, choices=CHANNEL_CHOICES, default='email')
+    recipient = models.CharField(max_length=150)
+    message = models.TextField()
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='sent')
+    retry_count = models.IntegerField(default=0)
+    error_message = models.TextField(blank=True, default='')
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-sent_at']
+
+    def __str__(self):
+        return f"{self.category} -> {self.recipient} ({self.status})"
