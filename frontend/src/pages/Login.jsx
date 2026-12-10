@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Dumbbell, Phone, Lock, Loader2 } from 'lucide-react';
-import api, { setAuth } from '../api';
+import api from '../api';
 import { applyGymBranding } from '../utils/branding';
 
 export default function Login() {
@@ -31,7 +31,17 @@ export default function Login() {
       const refreshToken = tokens.refresh || res.data?.refresh;
       const userData = res.data?.user || {};
 
-      setAuth(accessToken, refreshToken, userData);
+      if (accessToken) {
+        localStorage.setItem('access_token', accessToken);
+        localStorage.setItem('token', accessToken);
+      }
+      if (refreshToken) {
+        localStorage.setItem('refresh_token', refreshToken);
+      }
+      if (userData && Object.keys(userData).length > 0) {
+        localStorage.setItem('user', JSON.stringify(userData));
+      }
+
       if (userData?.gym_id) {
         applyGymBranding({
           id: userData.gym_id,
