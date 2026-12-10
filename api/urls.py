@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, pwa, phase2_views, phase3_views
+from . import views, pwa, phase2_views, phase3_views, phase4_views
 
 urlpatterns = [
     # Auth & Gym Profile
@@ -7,10 +7,20 @@ urlpatterns = [
     path('auth/login/', views.login_user, name='login_user'),
     path('gym/profile/', views.gym_profile, name='gym_profile'),
     path('gym/custom-settings/', phase3_views.gym_custom_settings, name='gym_custom_settings'),
+    path('gym/branches/', phase4_views.gym_branches_view, name='gym_branches_view'),
     path('gym/staff/', views.manage_staff, name='manage_staff'),
     path('staff/login-history/', phase2_views.staff_login_history, name='staff_login_history'),
     path('staff/attendance/', phase3_views.staff_attendance_view, name='staff_attendance_view'),
     path('staff/salaries/', phase3_views.staff_salary_view, name='staff_salary_view'),
+
+    # Phase 4: Trainer Portal, Workout & Diet Plans, Member Portal & AI Insights
+    path('trainer/overview/', phase4_views.trainer_portal_overview, name='trainer_portal_overview'),
+    path('trainer/assign/<int:member_id>/', phase4_views.assign_member_trainer, name='assign_member_trainer'),
+    path('workout-plans/', phase4_views.workout_plans_view, name='workout_plans_view'),
+    path('diet-plans/', phase4_views.diet_plans_view, name='diet_plans_view'),
+    path('members/<int:member_id>/portal-code/', phase4_views.generate_member_portal_code, name='generate_member_portal_code'),
+    path('portal/login/', phase4_views.member_portal_login, name='member_portal_login'),
+    path('ai/insights/', phase4_views.ai_business_insights, name='ai_business_insights'),
 
     # Custom Plans & Analytics
     path('plans/', phase3_views.custom_plans_view, name='custom_plans_view'),

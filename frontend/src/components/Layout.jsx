@@ -9,6 +9,7 @@ import {
   QrCode,
   BarChart3,
   TrendingUp,
+  Building2,
   Wallet,
   Settings,
   LogOut,
@@ -55,6 +56,7 @@ export default function Layout({ children, title }) {
     { to: '/attendance', label: 'QR Attendance', icon: QrCode },
     { to: '/reports', label: 'Reports & Tools', icon: BarChart3 },
     { to: '/insights', label: 'Insights & Plans', icon: TrendingUp },
+    { to: '/expansion', label: 'Trainer & Branches', icon: Building2 },
     ...(isOwner ? [{ to: '/expenses', label: 'Expenses & Profit', icon: Wallet }] : []),
     { to: '/settings', label: 'Gym Settings', icon: Settings },
   ];

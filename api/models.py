@@ -51,11 +51,12 @@ class Gym(models.Model):
         return self.gym_name
 
 
-# 2. Users Profile Table (Owner & Staff)
+# 2. Users Profile Table (Owner, Staff & Trainer)
 class UserProfile(models.Model):
     ROLE_CHOICES = (
         ('owner', 'Owner'),
         ('staff', 'Staff'),
+        ('trainer', 'Trainer'),
     )
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
@@ -82,6 +83,9 @@ class Member(models.Model):
     )
 
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='members')
+    assigned_trainer = models.ForeignKey(
+        UserProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_members'
+    )
     name = models.CharField(max_length=150)
     phone = models.CharField(max_length=15)
     email = models.EmailField(blank=True, null=True)
@@ -382,3 +386,72 @@ class NotificationLog(models.Model):
 
     def __str__(self):
         return f"{self.category} -> {self.recipient} ({self.status})"
+
+
+# 16. Phase 4: Multi-Branch Table
+class GymBranch(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='branches')
+    branch_name = models.CharField(max_length=150)
+    city = models.CharField(max_length=100)
+    address = models.TextField(blank=True, default='')
+    phone = models.CharField(max_length=15, blank=True, default='')
+    manager_name = models.CharField(max_length=150, blank=True, default='')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.branch_name} ({self.gym.gym_name})"
+
+
+# 17. Phase 4: Workout Plans Table
+class WorkoutPlan(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='workout_plans')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='workout_plans')
+    trainer = models.ForeignKey(
+        UserProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_workout_plans'
+    )
+    title = models.CharField(max_length=150)
+    goal = models.CharField(max_length=120, blank=True, default='General Fitness')
+    schedule_text = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f"{self.title} - {self.member.name}"
+
+
+# 18. Phase 4: Diet Plans Table
+class DietPlan(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='diet_plans')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='diet_plans')
+    trainer = models.ForeignKey(
+        UserProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_diet_plans'
+    )
+    title = models.CharField(max_length=150)
+    daily_calories = models.IntegerField(default=2000)
+    meals_text = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f"{self.title} ({self.daily_calories} kcal) - {self.member.name}"
+
+
+# 19. Phase 4: Member Self-Service Portal Access
+class MemberPortalAccess(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='portal_accesses')
+    member = models.OneToOneField(Member, on_delete=models.CASCADE, related_name='portal_access')
+    access_code = models.CharField(max_length=32, unique=True)
+    is_active = models.BooleanField(default=True)
+    last_login = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.member.name} Portal ({self.access_code})"
