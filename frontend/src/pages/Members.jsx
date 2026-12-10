@@ -9,6 +9,7 @@ import {
   MessageCircle,
   IndianRupee,
   FileText,
+  Snowflake,
   X,
   Loader2,
   CheckCircle2,
@@ -24,6 +25,20 @@ const addMonthsISO = (dateStr, months) => {
   d.setMonth(d.getMonth() + Number(months || 1));
   if (d.getDate() < day) d.setDate(0);
   return d.toISOString().split('T')[0];
+};
+
+const addDaysISO = (dateStr, days) => {
+  const d = new Date(dateStr || todayISO());
+  d.setDate(d.getDate() + Number(days || 0));
+  return d.toISOString().split('T')[0];
+};
+
+const diffDaysInclusive = (startStr, endStr) => {
+  if (!startStr || !endStr) return 0;
+  const s = new Date(startStr);
+  const e = new Date(endStr);
+  const diff = Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1;
+  return diff > 0 ? diff : 0;
 };
 
 const emptyForm = () => ({
@@ -80,6 +95,18 @@ export default function Members() {
   const [partialMode, setPartialMode] = useState('upi');
   const [collecting, setCollecting] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
+
+  // Membership Freeze Modal
+  const [freezeOpen, setFreezeOpen] = useState(false);
+  const [freezeLoading, setFreezeLoading] = useState(false);
+  const [freezeMember, setFreezeMember] = useState(null);
+  const [freezeHistory, setFreezeHistory] = useState([]);
+  const [freezeForm, setFreezeForm] = useState({
+    start_date: todayISO(),
+    end_date: addDaysISO(todayISO(), 6),
+    reason: '',
+  });
+  const [freezing, setFreezing] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -191,7 +218,6 @@ export default function Members() {
       });
       showToast(res.data.message || 'Payment collect ho gayi!');
 
-      // Refresh history and members list
       const histRes = await api.get(`/members/${selectedMember.id}/payments/`);
       setHistoryData(histRes.data);
       const nextDue = histRes.data?.summary?.pending_due || 0;
@@ -225,6 +251,59 @@ export default function Members() {
       setError('PDF receipt download nahi ho payi.');
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const openFreezeModal = async (m) => {
+    setFreezeMember(m);
+    setFreezeOpen(true);
+    setFreezeLoading(true);
+    setFreezeHistory([]);
+    setFreezeForm({
+      start_date: todayISO(),
+      end_date: addDaysISO(todayISO(), 6),
+      reason: '',
+    });
+    setError('');
+
+    try {
+      const res = await api.get(`/members/${m.id}/freeze/`);
+      setFreezeMember(res.data?.member || m);
+      setFreezeHistory(res.data?.freezes || []);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Freeze history load nahi ho payi.');
+    } finally {
+      setFreezeLoading(false);
+    }
+  };
+
+  const handleFreezeSubmit = async (e) => {
+    e.preventDefault();
+    if (!freezeMember) return;
+
+    setFreezing(true);
+    setError('');
+    try {
+      const res = await api.post(`/members/${freezeMember.id}/freeze/`, {
+        start_date: freezeForm.start_date,
+        end_date: freezeForm.end_date,
+        reason: freezeForm.reason.trim(),
+      });
+      showToast(res.data.message || 'Membership freeze ho gayi!');
+
+      const histRes = await api.get(`/members/${freezeMember.id}/freeze/`);
+      setFreezeMember(histRes.data?.member || freezeMember);
+      setFreezeHistory(histRes.data?.freezes || []);
+      setFreezeForm({
+        start_date: todayISO(),
+        end_date: addDaysISO(todayISO(), 6),
+        reason: '',
+      });
+      fetchMembers(search, statusFilter);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Membership freeze nahi ho payi.');
+    } finally {
+      setFreezing(false);
     }
   };
 
@@ -354,6 +433,8 @@ export default function Members() {
     window.open(`https://wa.me/91${digits}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
+  const freezeDaysPreview = diffDaysInclusive(freezeForm.start_date, freezeForm.end_date);
+
   return (
     <Layout title="Members">
       {/* Header */}
@@ -445,10 +526,11 @@ export default function Members() {
           </button>
         </form>
 
-        <div className="flex gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+        <div className="flex flex-wrap gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
           {[
             { key: 'all', label: 'All' },
             { key: 'active', label: 'Active' },
+            { key: 'frozen', label: 'Frozen' },
             { key: 'expired', label: 'Expired' },
             { key: 'due', label: 'Due' },
           ].map((tab) => (
@@ -528,6 +610,8 @@ export default function Members() {
                         className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize ${
                           m.status === 'active'
                             ? 'bg-emerald-500/15 text-emerald-400'
+                            : m.status === 'frozen'
+                            ? 'bg-sky-500/15 text-sky-400'
                             : 'bg-rose-500/15 text-rose-400'
                         }`}
                       >
@@ -542,6 +626,13 @@ export default function Members() {
                           className="p-2 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer"
                         >
                           <IndianRupee className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => openFreezeModal(m)}
+                          title="Freeze Membership"
+                          className="p-2 rounded-lg bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 cursor-pointer"
+                        >
+                          <Snowflake className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => openWhatsApp(m)}
@@ -574,6 +665,139 @@ export default function Members() {
         )}
       </div>
 
+      {/* Membership Freeze Modal */}
+      {freezeOpen && freezeMember && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-bold flex items-center gap-2">
+                  <Snowflake className="w-5 h-5 text-sky-400" />
+                  {freezeMember.name} — Membership Freeze
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Current Expiry: <span className="text-white">{freezeMember.expiry_date}</span> •
+                  Status: <span className="capitalize text-sky-400">{freezeMember.status}</span>
+                </p>
+              </div>
+              <button
+                onClick={() => setFreezeOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {isOwner ? (
+              <form
+                onSubmit={handleFreezeSubmit}
+                className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-5 space-y-3"
+              >
+                <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">
+                  Freeze Membership (Expiry Auto-Extend Hogi)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Freeze Start Date *</label>
+                    <input
+                      type="date"
+                      required
+                      value={freezeForm.start_date}
+                      onChange={(e) =>
+                        setFreezeForm((prev) => ({ ...prev, start_date: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Freeze End Date *</label>
+                    <input
+                      type="date"
+                      required
+                      value={freezeForm.end_date}
+                      onChange={(e) =>
+                        setFreezeForm((prev) => ({ ...prev, end_date: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Reason *</label>
+                  <input
+                    type="text"
+                    required
+                    value={freezeForm.reason}
+                    onChange={(e) =>
+                      setFreezeForm((prev) => ({ ...prev, reason: e.target.value }))
+                    }
+                    placeholder="e.g. Out of station / Medical rest"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-400">
+                  <span>
+                    Duration:{' '}
+                    <strong className="text-sky-400">
+                      {freezeDaysPreview} day{freezeDaysPreview === 1 ? '' : 's'}
+                    </strong>
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={freezing || freezeDaysPreview <= 0}
+                    className="px-4 py-2 bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {freezing && <Loader2 className="w-4 h-4 animate-spin" />}
+                    Freeze Membership
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="mb-4 p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
+                Sirf Gym Owner hi membership freeze kar sakta hai.
+              </div>
+            )}
+
+            <div>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2.5">
+                Freeze History ({freezeHistory.length})
+              </p>
+              {freezeLoading ? (
+                <div className="py-6 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Load ho raha hai...
+                </div>
+              ) : freezeHistory.length === 0 ? (
+                <div className="p-5 text-center text-slate-500 text-sm bg-slate-950/50 rounded-xl border border-slate-800">
+                  Abhi tak koi freeze record nahi hai.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {freezeHistory.map((f) => (
+                    <div
+                      key={f.id}
+                      className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="font-semibold text-sky-400">
+                          {f.start_date} → {f.end_date} ({f.duration_days} days)
+                        </span>
+                        <span className="text-slate-500">{f.created_at}</span>
+                      </div>
+                      <p className="text-slate-300">Reason: {f.reason}</p>
+                      <p className="text-slate-400 mt-0.5">
+                        Expiry Extended: {f.previous_expiry_date} →{' '}
+                        <span className="text-emerald-400 font-medium">{f.new_expiry_date}</span>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Payment History & Partial Payment Modal */}
       {historyOpen && selectedMember && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -598,7 +822,6 @@ export default function Members() {
               </div>
             ) : (
               <>
-                {/* Summary Cards */}
                 <div className="grid grid-cols-3 gap-3 mb-5">
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                     <p className="text-xs text-slate-400">Total Fees</p>
@@ -620,7 +843,6 @@ export default function Members() {
                   </div>
                 </div>
 
-                {/* Collect Partial / Installment Payment Form */}
                 <form
                   onSubmit={handleCollectPartial}
                   className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-5"
@@ -658,7 +880,6 @@ export default function Members() {
                   </div>
                 </form>
 
-                {/* Transactions List */}
                 <div>
                   <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2.5">
                     Transactions ({historyData?.payments?.length || 0})
