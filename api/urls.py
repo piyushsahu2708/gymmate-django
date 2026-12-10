@@ -13,8 +13,9 @@ urlpatterns = [
     path('members/', views.members_list_create, name='members_list_create'),
     path('members/bulk-add/', views.bulk_add_members, name='bulk_add_members'),
     path('members/missing/', views.missing_members_list, name='missing_members_list'),
+    path('members/export/', views.export_members, name='export_members'),
     path('members/<int:pk>/', views.member_detail, name='member_detail'),
-
+    
     # Payments, Renewals & PDF Invoice Download
     path('payments/', views.payments_list_collect, name='payments_list_collect'),
     path('payments/<int:pk>/', views.edit_payment, name='edit_payment'),

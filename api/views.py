@@ -1,5 +1,10 @@
+import csv
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
+
+import openpyxl
+from openpyxl.styles import Font, PatternFill
 
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
@@ -716,3 +721,116 @@ def expense_detail(request, pk):
         )
 
     return Response({'message': f"'{title}' delete ho gaya."})
+
+
+@api_view(['GET'])
+@permission_classes([IsGymOwner, IsSubscriptionActive])
+def export_members(request):
+    profile = request.user.profile
+    gym = profile.gym
+    today = timezone.localdate()
+    sync_member_statuses(gym)
+
+    queryset = Member.objects.filter(gym=gym).order_by('-created_at')
+    search = request.query_params.get('search', '').strip()
+    status_filter = request.query_params.get('status', '').strip().lower()
+    plan_months = request.query_params.get('plan_months', '').strip()
+
+    if search:
+        queryset = queryset.filter(Q(name__icontains=search) | Q(phone__icontains=search))
+    if plan_months.isdigit():
+        queryset = queryset.filter(plan_months=int(plan_months))
+
+    if status_filter in {'active', 'expired', 'frozen'}:
+        members = list(queryset.filter(status=status_filter))
+    elif status_filter == 'due':
+        members = filter_due_members(queryset)
+    elif status_filter == 'expiring_soon':
+        members = list(
+            queryset.filter(expiry_date__gte=today, expiry_date__lte=today + timedelta(days=3)).order_by('expiry_date')
+        )
+    elif status_filter == 'inactive':
+        seven_days_ago = today - timedelta(days=7)
+        members = list(
+            queryset.filter(status='active').filter(
+                Q(last_attendance_date__lte=seven_days_ago)
+                | Q(last_attendance_date__isnull=True, join_date__lte=seven_days_ago)
+            )
+        )
+    else:
+        members = list(queryset)
+
+    export_format = request.query_params.get('format', 'xlsx').lower()
+    headers = [
+        'Member ID', 'Full Name', 'Mobile Number', 'Email', 'Gender',
+        'Joining Date', 'Membership Plan (Months)', 'Expiry Date',
+        'Total Fees (Rs)', 'Paid Amount (Rs)', 'Pending Amount (Rs)', 'Status',
+    ]
+
+    rows = [
+        [
+            m.id,
+            m.name,
+            m.phone,
+            m.email or '',
+            getattr(m, 'gender', '') or '-',
+            m.join_date.strftime('%d-%b-%Y') if m.join_date else '',
+            m.plan_months,
+            m.expiry_date.strftime('%d-%b-%Y') if m.expiry_date else '',
+            float(m.fees_amount),
+            float(m.amount_paid),
+            float(m.pending_due),
+            m.status.upper(),
+        ]
+        for m in members
+    ]
+
+    ActivityLog.objects.create(
+        gym=gym,
+        action_type='EXPORT_MEMBERS',
+        performed_by=f'{profile.name} ({profile.role})',
+        details=f"{len(members)} members exported as {export_format.upper()} (Filter: {status_filter or 'all'}).",
+    )
+
+    safe_gym = ''.join(c if c.isalnum() else '_' for c in gym.gym_name).strip('_') or 'GymMate'
+    date_str = today.strftime('%Y-%m-%d')
+
+    if export_format == 'csv':
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="{safe_gym}_members_{date_str}.csv"'
+        writer = csv.writer(response)
+        writer.writerow([f'{gym.gym_name} - Members Export', f'Export Date: {date_str}', f'Filter: {status_filter or "All"}'])
+        writer.writerow([])
+        writer.writerow(headers)
+        writer.writerows(rows)
+        return response
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Members'
+
+    ws.append([f'{gym.gym_name} - Members Export'])
+    ws['A1'].font = Font(bold=True, size=14)
+    ws.append([f'Export Date: {today.strftime("%d-%b-%Y")}', f'Filter: {status_filter or "All"}', f'Total: {len(members)}'])
+    ws.append([])
+    ws.append(headers)
+
+    header_fill = PatternFill(start_color='111827', end_color='111827', fill_type='solid')
+    header_font = Font(bold=True, color='FFFFFF')
+    for cell in ws[4]:
+        cell.fill = header_fill
+        cell.font = header_font
+
+    for row in rows:
+        ws.append(row)
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    response = HttpResponse(
+        output.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{safe_gym}_members_{date_str}.xlsx"'
+    return response
