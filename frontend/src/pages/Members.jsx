@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Plus,
   Upload,
+  Download,
   Search,
   Edit2,
   Trash2,
@@ -35,6 +36,17 @@ const emptyForm = () => ({
   expiry_date: addMonthsISO(todayISO(), 1),
 });
 
+const getStoredRole = () => {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return 'owner';
+    const parsed = JSON.parse(raw);
+    return parsed?.role || 'owner';
+  } catch {
+    return 'owner';
+  }
+};
+
 export default function Members() {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +54,9 @@ export default function Members() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [toast, setToast] = useState('');
   const [error, setError] = useState('');
+  const [exporting, setExporting] = useState('');
+
+  const isOwner = getStoredRole() !== 'staff';
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -82,6 +97,44 @@ export default function Members() {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     fetchMembers(search, statusFilter);
+  };
+
+  const handleExport = async (format) => {
+    setExporting(format);
+    setError('');
+    try {
+      const params = { format };
+      if (search.trim()) params.search = search.trim();
+      if (statusFilter !== 'all') params.status = statusFilter;
+
+      const res = await api.get('/members/export/', {
+        params,
+        responseType: 'blob',
+      });
+
+      const disposition = res.headers?.['content-disposition'] || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename = match?.[1] || `GymMate_members_${todayISO()}.${format}`;
+
+      const blobUrl = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+
+      showToast(`Members ${format.toUpperCase()} file download ho gayi!`);
+    } catch (err) {
+      if (err.response?.status === 403) {
+        setError('Sirf Gym Owner hi members export kar sakta hai.');
+      } else {
+        setError('Export fail ho gaya. Dobara try karein.');
+      }
+    } finally {
+      setExporting('');
+    }
   };
 
   const openAddModal = () => {
@@ -221,7 +274,35 @@ export default function Members() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2">
+          {isOwner && (
+            <>
+              <button
+                onClick={() => handleExport('xlsx')}
+                disabled={Boolean(exporting)}
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-emerald-400 text-sm font-medium rounded-xl transition cursor-pointer"
+              >
+                {exporting === 'xlsx' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                Excel
+              </button>
+              <button
+                onClick={() => handleExport('csv')}
+                disabled={Boolean(exporting)}
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-sm font-medium rounded-xl transition cursor-pointer"
+              >
+                {exporting === 'csv' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                CSV
+              </button>
+            </>
+          )}
           <button
             onClick={() => setBulkOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-xl transition cursor-pointer"
