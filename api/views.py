@@ -28,6 +28,7 @@ from .models import (
     Member,
     MembershipFreeze,
     Payment,
+    StaffLoginHistory,
     UserProfile,
 )
 from .notifications import generate_invoice_pdf, run_daily_automations, send_payment_invoice_async
@@ -68,16 +69,16 @@ def sync_member_statuses(gym):
         ).values_list('member_id', flat=True)
     )
     if frozen_member_ids:
-        Member.objects.filter(gym=gym, id__in=frozen_member_ids).exclude(status='frozen').update(status='frozen')
+        Member.objects.filter(gym=gym, is_deleted=False, id__in=frozen_member_ids).exclude(status='frozen').update(status='frozen')
 
-    Member.objects.filter(gym=gym, status='frozen').exclude(id__in=frozen_member_ids).filter(
+    Member.objects.filter(gym=gym, is_deleted=False, status='frozen').exclude(id__in=frozen_member_ids).filter(
         expiry_date__gte=today
     ).update(status='active')
-    Member.objects.filter(gym=gym, status='frozen').exclude(id__in=frozen_member_ids).filter(
+    Member.objects.filter(gym=gym, is_deleted=False, status='frozen').exclude(id__in=frozen_member_ids).filter(
         expiry_date__lt=today
     ).update(status='expired')
 
-    Member.objects.filter(gym=gym, status='active', expiry_date__lt=today).update(status='expired')
+    Member.objects.filter(gym=gym, is_deleted=False, status='active', expiry_date__lt=today).update(status='expired')
 
 
 def parse_decimal(value, default=None):
@@ -166,16 +167,26 @@ def owner_signup(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def login_user(request):
-    login_id = request.data.get('phone') or request.data.get('email')
+    raw_phone = str(request.data.get('phone') or '').strip()
+    raw_email = str(request.data.get('email') or '').strip()
     password = request.data.get('password')
 
-    if not login_id or not password:
+    if not (raw_phone or raw_email) or not password:
         return Response({'error': 'Phone/Email aur Password dono zaroori hain.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    profile = (
-        UserProfile.objects.select_related('user', 'gym').filter(phone=login_id).first()
-        or UserProfile.objects.select_related('user', 'gym').filter(user__email=login_id).first()
-    )
+    norm_phone = raw_phone.lstrip('0')
+    profile = None
+    for candidate in [raw_phone, norm_phone]:
+        if candidate:
+            profile = UserProfile.objects.select_related('user', 'gym').filter(phone=candidate).first()
+            if profile:
+                break
+
+    if not profile and raw_email:
+        profile = (
+            UserProfile.objects.select_related('user', 'gym').filter(user__email__iexact=raw_email).first()
+            or UserProfile.objects.select_related('user', 'gym').filter(phone=raw_email.lstrip('0')).first()
+        )
 
     if not profile:
         return Response({'error': 'Is number ya email se koi account nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
@@ -183,6 +194,17 @@ def login_user(request):
     user = authenticate(username=profile.user.username, password=password)
     if not user:
         return Response({'error': 'Galat password hai.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    ip_addr = request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', '')
+    device_ua = request.META.get('HTTP_USER_AGENT', 'Web Browser')[:250]
+    StaffLoginHistory.objects.create(
+        gym=profile.gym,
+        user=user,
+        staff_name=profile.name,
+        role=profile.role,
+        device_info=device_ua,
+        ip_address=ip_addr,
+    )
 
     tokens = get_tokens_for_profile(profile)
     return Response({
@@ -231,7 +253,7 @@ def manage_staff(request):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    phone = serializer.validated_data['phone']
+    phone = serializer.validated_data['phone'].lstrip('0')
     try:
         with transaction.atomic():
             user = User.objects.create_user(
@@ -267,7 +289,7 @@ def dashboard_summary(request):
 
     sync_member_statuses(gym)
 
-    all_members = Member.objects.filter(gym=gym)
+    all_members = Member.objects.filter(gym=gym, is_deleted=False)
     total_active_members = all_members.filter(status='active').count()
 
     due_agg = all_members.filter(fees_amount__gt=F('amount_paid')).aggregate(
@@ -312,9 +334,10 @@ def members_list_create(request):
     sync_member_statuses(gym)
 
     if request.method == 'GET':
-        queryset = Member.objects.filter(gym=gym).order_by('-created_at')
+        queryset = Member.objects.filter(gym=gym, is_deleted=False).order_by('-created_at')
         search = request.query_params.get('search')
         status_filter = request.query_params.get('status')
+        gender_filter = request.query_params.get('gender')
 
         if search:
             queryset = queryset.filter(Q(name__icontains=search) | Q(phone__icontains=search))
@@ -322,12 +345,26 @@ def members_list_create(request):
             queryset = queryset.filter(status=status_filter)
         elif status_filter == 'due':
             queryset = filter_due_members(queryset)
+        if gender_filter in {'male', 'female', 'other'}:
+            queryset = queryset.filter(gender=gender_filter)
 
         return Response(MemberSerializer(queryset, many=True).data)
 
     payment_mode = request.data.get('payment_mode', 'cash')
     if payment_mode not in VALID_PAYMENT_MODES:
         return Response({'error': 'Payment mode sirf "cash" ya "upi" ho sakta hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    raw_phone = str(request.data.get('phone', '')).strip()
+    digits_10 = ''.join(filter(str.isdigit, raw_phone))[-10:]
+    force_duplicate = bool(request.data.get('force_duplicate', False))
+    if len(digits_10) >= 10 and not force_duplicate:
+        existing_dup = Member.objects.filter(gym=gym, is_deleted=False, phone__endswith=digits_10).first()
+        if existing_dup:
+            return Response({
+                'duplicate_warning': True,
+                'error': f"Mobile {raw_phone} pehle se '{existing_dup.name}' ke naam se is gym mein registered hai.",
+                'existing_member': {'id': existing_dup.id, 'name': existing_dup.name, 'phone': existing_dup.phone},
+            }, status=status.HTTP_409_CONFLICT)
 
     serializer = MemberSerializer(data=request.data)
     if not serializer.is_valid():
@@ -431,13 +468,13 @@ def member_detail(request, pk):
     gym = profile.gym
 
     if request.method == 'GET':
-        member = Member.objects.filter(id=pk, gym=gym).first()
+        member = Member.objects.filter(id=pk, gym=gym, is_deleted=False).first()
         if not member:
             return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
         return Response(MemberSerializer(member).data)
 
     with transaction.atomic():
-        member = Member.objects.select_for_update().filter(id=pk, gym=gym).first()
+        member = Member.objects.select_for_update().filter(id=pk, gym=gym, is_deleted=False).first()
         if not member:
             return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -463,19 +500,23 @@ def member_detail(request, pk):
                 })
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+        member.is_deleted = True
+        member.deleted_at = timezone.now()
+        member.deleted_by = request.user
+        member.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+
         ActivityLog.objects.create(
             gym=gym,
             action_type='DELETE_MEMBER',
             performed_by=f'{profile.name} ({profile.role})',
             details=(
-                f"Member '{member.name}' ({member.phone}) ko delete kiya gaya. "
+                f"Member '{member.name}' ({member.phone}) ko Recycle Bin mein bheja gaya (30 din restore possible). "
                 f"Fees Paid: ₹{member.amount_paid}, Expiry Date: {member.expiry_date}"
             ),
         )
         member_name = member.name
-        member.delete()
 
-    return Response({'message': f"'{member_name}' ka record delete ho gaya (Owner log mein save kar diya gaya hai)."})
+    return Response({'message': f"'{member_name}' Recycle Bin mein move ho gaye (30 din mein restore kiye ja sakte hain)."})
 
 
 @api_view(['GET', 'POST'])
@@ -516,7 +557,7 @@ def payments_list_collect(request):
     today = timezone.localdate()
 
     with transaction.atomic():
-        member = Member.objects.select_for_update().filter(id=member_id, gym=gym).first()
+        member = Member.objects.select_for_update().filter(id=member_id, gym=gym, is_deleted=False).first()
         if not member:
             return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -624,7 +665,7 @@ def qr_attendance_checkin(request, gym_id):
     last_10 = digits[-10:]
 
     with transaction.atomic():
-        member = Member.objects.select_for_update().filter(gym=gym, phone__endswith=last_10).first()
+        member = Member.objects.select_for_update().filter(gym=gym, is_deleted=False, phone__endswith=last_10).first()
         if not member:
             return Response(
                 {'error': 'Yeh number is gym mein registered nahi hai. Reception par milein.'},
@@ -679,7 +720,7 @@ def missing_members_list(request):
     today = timezone.localdate()
     seven_days_ago = today - timedelta(days=7)
 
-    missing_qs = Member.objects.filter(gym=gym, status='active').filter(
+    missing_qs = Member.objects.filter(gym=gym, is_deleted=False, status='active').filter(
         Q(last_attendance_date__lte=seven_days_ago)
         | Q(last_attendance_date__isnull=True, join_date__lte=seven_days_ago)
     ).order_by('last_attendance_date')
@@ -729,7 +770,7 @@ def expenses_list_create(request):
     gym = request.user.profile.gym
 
     if request.method == 'GET':
-        month_param = request.query_params.get('month')  # format: YYYY-MM
+        month_param = request.query_params.get('month')
         today = timezone.localdate()
 
         year, month = today.year, today.month
@@ -809,7 +850,7 @@ def export_members(request):
     today = timezone.localdate()
     sync_member_statuses(gym)
 
-    queryset = Member.objects.filter(gym=gym).order_by('-created_at')
+    queryset = Member.objects.filter(gym=gym, is_deleted=False).order_by('-created_at')
     search = request.query_params.get('search', '').strip()
     status_filter = request.query_params.get('status', '').strip().lower()
     plan_months = request.query_params.get('plan_months', '').strip()
@@ -851,7 +892,7 @@ def export_members(request):
             m.name,
             m.phone,
             m.email or '',
-            getattr(m, 'gender', '') or '-',
+            m.gender or '-',
             m.join_date.strftime('%d-%b-%Y') if m.join_date else '',
             m.plan_months,
             m.expiry_date.strftime('%d-%b-%Y') if m.expiry_date else '',
@@ -918,7 +959,7 @@ def export_members(request):
 @permission_classes([IsGymUser, IsSubscriptionActive])
 def member_payment_history(request, pk):
     gym = request.user.profile.gym
-    member = Member.objects.filter(id=pk, gym=gym).first()
+    member = Member.objects.filter(id=pk, gym=gym, is_deleted=False).first()
     if not member:
         return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -960,7 +1001,7 @@ def member_freeze_view(request, pk):
     gym = profile.gym
     sync_member_statuses(gym)
 
-    member = Member.objects.filter(id=pk, gym=gym).first()
+    member = Member.objects.filter(id=pk, gym=gym, is_deleted=False).first()
     if not member:
         return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1018,7 +1059,7 @@ def member_freeze_view(request, pk):
     today = timezone.localdate()
 
     with transaction.atomic():
-        member = Member.objects.select_for_update().filter(id=pk, gym=gym).first()
+        member = Member.objects.select_for_update().filter(id=pk, gym=gym, is_deleted=False).first()
         overlap = MembershipFreeze.objects.filter(
             gym=gym,
             member=member,

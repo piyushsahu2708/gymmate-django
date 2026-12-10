@@ -34,7 +34,7 @@ urlpatterns = [
     path('pwa/<int:gym_id>/manifest.json', pwa.pwa_manifest, name='pwa_manifest'),
     path('pwa/<int:gym_id>/icon/<int:size>.png', pwa.pwa_icon, name='pwa_icon'),
 
-    # Dashboard & Members
+    # Dashboard & Members (Static routes before <int:pk>/)
     path('dashboard/', views.dashboard_summary, name='dashboard_summary'),
     path('members/', views.members_list_create, name='members_list_create'),
     path('members/bulk-add/', views.bulk_add_members, name='bulk_add_members'),
