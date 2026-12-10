@@ -7,6 +7,8 @@ import {
   Edit2,
   Trash2,
   MessageCircle,
+  IndianRupee,
+  FileText,
   X,
   Loader2,
   CheckCircle2,
@@ -68,6 +70,16 @@ export default function Members() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
+
+  // Payment History & Partial Payment Modal
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyData, setHistoryData] = useState(null);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [partialAmount, setPartialAmount] = useState('');
+  const [partialMode, setPartialMode] = useState('upi');
+  const [collecting, setCollecting] = useState(false);
+  const [downloadingId, setDownloadingId] = useState(null);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -134,6 +146,85 @@ export default function Members() {
       }
     } finally {
       setExporting('');
+    }
+  };
+
+  const openPaymentHistory = async (m) => {
+    setSelectedMember(m);
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    setHistoryData(null);
+    setPartialAmount(Number(m.pending_due) > 0 ? String(m.pending_due) : '');
+    setPartialMode('upi');
+    setError('');
+
+    try {
+      const res = await api.get(`/members/${m.id}/payments/`);
+      setHistoryData(res.data);
+      const due = res.data?.summary?.pending_due || 0;
+      setPartialAmount(due > 0 ? String(due) : '');
+    } catch (err) {
+      setError(err.response?.data?.error || 'Payment history load nahi ho payi.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleCollectPartial = async (e) => {
+    e.preventDefault();
+    if (!selectedMember) return;
+
+    const amt = Number(partialAmount);
+    if (!amt || amt <= 0) {
+      setError('Valid payment amount dalein.');
+      return;
+    }
+
+    setCollecting(true);
+    setError('');
+    try {
+      const res = await api.post('/payments/', {
+        member_id: selectedMember.id,
+        amount: amt,
+        payment_mode: partialMode,
+        renew_months: 0,
+      });
+      showToast(res.data.message || 'Payment collect ho gayi!');
+
+      // Refresh history and members list
+      const histRes = await api.get(`/members/${selectedMember.id}/payments/`);
+      setHistoryData(histRes.data);
+      const nextDue = histRes.data?.summary?.pending_due || 0;
+      setPartialAmount(nextDue > 0 ? String(nextDue) : '');
+      fetchMembers(search, statusFilter);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Payment save nahi ho payi.');
+    } finally {
+      setCollecting(false);
+    }
+  };
+
+  const handleDownloadReceipt = async (payment) => {
+    setDownloadingId(payment.id);
+    setError('');
+    try {
+      const res = await api.get(`/payments/${payment.id}/invoice/`, {
+        responseType: 'blob',
+      });
+      const blobUrl = window.URL.createObjectURL(
+        new Blob([res.data], { type: 'application/pdf' })
+      );
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', `${payment.invoice_number || `INV-${payment.id}`}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch {
+      setError('PDF receipt download nahi ho payi.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -446,6 +537,13 @@ export default function Members() {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
+                          onClick={() => openPaymentHistory(m)}
+                          title="Payments & Partial Pay"
+                          className="p-2 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer"
+                        >
+                          <IndianRupee className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => openWhatsApp(m)}
                           title="WhatsApp Reminder"
                           className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
@@ -475,6 +573,140 @@ export default function Members() {
           </div>
         )}
       </div>
+
+      {/* Payment History & Partial Payment Modal */}
+      {historyOpen && selectedMember && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-bold">{selectedMember.name} — Payment History</h3>
+                <p className="text-xs text-slate-400">{selectedMember.phone}</p>
+              </div>
+              <button
+                onClick={() => setHistoryOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {historyLoading ? (
+              <div className="py-10 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Payment history load ho rahi hai...
+              </div>
+            ) : (
+              <>
+                {/* Summary Cards */}
+                <div className="grid grid-cols-3 gap-3 mb-5">
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <p className="text-xs text-slate-400">Total Fees</p>
+                    <p className="text-lg font-bold text-white">
+                      ₹{historyData?.summary?.total_fees ?? selectedMember.fees_amount}
+                    </p>
+                  </div>
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <p className="text-xs text-slate-400">Total Paid</p>
+                    <p className="text-lg font-bold text-emerald-400">
+                      ₹{historyData?.summary?.total_paid ?? selectedMember.amount_paid}
+                    </p>
+                  </div>
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <p className="text-xs text-slate-400">Pending Due</p>
+                    <p className="text-lg font-bold text-amber-400">
+                      ₹{historyData?.summary?.pending_due ?? selectedMember.pending_due}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Collect Partial / Installment Payment Form */}
+                <form
+                  onSubmit={handleCollectPartial}
+                  className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-5"
+                >
+                  <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-3">
+                    Collect Partial / Balance Payment
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      required
+                      value={partialAmount}
+                      onChange={(e) => setPartialAmount(e.target.value)}
+                      placeholder="Amount (₹)"
+                      className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    />
+                    <select
+                      value={partialMode}
+                      onChange={(e) => setPartialMode(e.target.value)}
+                      className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white uppercase focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="upi">UPI</option>
+                      <option value="cash">Cash</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={collecting}
+                      className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {collecting && <Loader2 className="w-4 h-4 animate-spin" />}
+                      Collect & Send Receipt
+                    </button>
+                  </div>
+                </form>
+
+                {/* Transactions List */}
+                <div>
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2.5">
+                    Transactions ({historyData?.payments?.length || 0})
+                  </p>
+                  {!historyData?.payments?.length ? (
+                    <div className="p-6 text-center text-slate-500 text-sm bg-slate-950/50 rounded-xl border border-slate-800">
+                      Abhi koi payment record nahi hai.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {historyData.payments.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-950 border border-slate-800 rounded-xl"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-white">
+                              ₹{p.amount}{' '}
+                              <span className="ml-1.5 px-2 py-0.5 text-[10px] uppercase rounded-full bg-slate-800 text-slate-300">
+                                {p.payment_mode}
+                              </span>
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              {p.invoice_number} • {p.payment_date} • By {p.collected_by}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => handleDownloadReceipt(p)}
+                            disabled={downloadingId === p.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-medium cursor-pointer"
+                          >
+                            {downloadingId === p.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5" />
+                            )}
+                            Receipt PDF
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Member Modal */}
       {modalOpen && (
