@@ -1,5 +1,7 @@
 import threading
 import requests
+import os
+import base64
 from datetime import timedelta
 from fpdf import FPDF
 from django.conf import settings
@@ -144,24 +146,53 @@ def send_whatsapp_api(phone, text_message, gym=None):
 
 
 def send_html_email(to_email, subject, plain_text, html_content, pdf_attachment=None, gym=None):
-    """Pehle us Gym ka apna Gmail use karta hai, warna platform default (.env) se Gym ke naam se bhejta hai."""
+    """Agar Google Webhook set hai toh HTTPS se fast bhejta hai, warna SMTP use karta hai."""
     if not to_email:
         return False
 
-    if gym and gym.smtp_email and gym.smtp_app_password:
+    using_own = bool(gym and gym.smtp_email and gym.smtp_app_password)
+    from_name = gym.gym_name if gym else "GymMate Billing"
+    webhook_url = os.environ.get('GOOGLE_MAIL_WEBHOOK_URL', '').strip()
+
+    # 1. Fast HTTPS delivery via Google Apps Script (Render par kabhi block nahi hota)
+    if not using_own and webhook_url:
+        try:
+            payload = {
+                "secret": "gymmate-mail-2026",
+                "to": to_email,
+                "subject": subject,
+                "body": plain_text,
+                "htmlBody": html_content,
+                "fromName": from_name,
+                "replyTo": gym.email if (gym and gym.email) else "",
+            }
+            if pdf_attachment:
+                filename, pdf_bytes = pdf_attachment
+                payload["pdfFilename"] = filename
+                payload["pdfBase64"] = base64.b64encode(pdf_bytes).decode("utf-8")
+
+            res = requests.post(webhook_url, json=payload, timeout=20)
+            if res.status_code == 200 and '"ok":true' in res.text.replace(" ", ""):
+                print(f"[Email Sent via Google Webhook] -> To: {to_email}")
+                return True
+            print(f"[Google Webhook Failed]: {res.status_code} {res.text}")
+            return False
+        except Exception as e:
+            print(f"[Google Webhook Error]: {e}")
+            return False
+
+    # 2. Fallback: Gmail SMTP
+    if using_own:
         sender = gym.smtp_email.strip()
         password = gym.smtp_app_password.replace(' ', '')
-        using_own = True
     else:
         sender = getattr(settings, 'EMAIL_HOST_USER', '')
         password = getattr(settings, 'EMAIL_HOST_PASSWORD', '').replace(' ', '')
-        using_own = False
 
     if not sender or not password:
         print(f"[Email Skipped - Gmail not configured for {gym.gym_name if gym else 'System'}] To: {to_email}")
         return False
 
-    from_name = gym.gym_name if gym else "GymMate Billing"
     reply_to_list = [gym.email] if (gym and gym.email) else None
 
     try:
@@ -213,7 +244,7 @@ def _deliver_invoice_task(payment_id):
     # 1. PDF Invoice Generate karein
     pdf_bytes = generate_invoice_pdf(payment)
 
-    # 2. Automatic Email + PDF Attachment (Gym ke apne Gmail se)
+    # 2. Automatic Email + PDF Attachment
     subject = f"Fee Invoice ({inv_no}) - {gym.gym_name}"
     plain_text = (
         f"Namaste {member.name},\n"
@@ -240,7 +271,7 @@ def _deliver_invoice_task(payment_id):
             gym=gym
         )
 
-    # 3. Automatic WhatsApp Invoice Message (Gym ke apne WhatsApp number se)
+    # 3. Automatic WhatsApp Invoice Message
     wa_msg = (
         f"*{gym.gym_name}* - Fee Invoice ({inv_no})\n\n"
         f"Namaste *{member.name}*,\n"
