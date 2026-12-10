@@ -9,6 +9,7 @@ import CashClosing from './pages/CashClosing';
 import Attendance from './pages/Attendance';
 import CheckIn from './pages/CheckIn';
 import Expenses from './pages/Expenses';
+import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 
 function ProtectedRoute({ children }) {
@@ -62,6 +63,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <Attendance />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reports"
+          element={
+            <ProtectedRoute>
+              <Reports />
             </ProtectedRoute>
           }
         />

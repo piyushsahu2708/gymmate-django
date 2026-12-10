@@ -7,6 +7,7 @@ import {
   CreditCard,
   IndianRupee,
   QrCode,
+  BarChart3,
   Wallet,
   Settings,
   LogOut,
@@ -51,6 +52,7 @@ export default function Layout({ children, title }) {
     { to: '/payments', label: 'Payments & Invoices', icon: CreditCard },
     { to: '/cash-closing', label: 'Daily Cash Closing', icon: IndianRupee },
     { to: '/attendance', label: 'QR Attendance', icon: QrCode },
+    { to: '/reports', label: 'Reports & Tools', icon: BarChart3 },
     ...(isOwner ? [{ to: '/expenses', label: 'Expenses & Profit', icon: Wallet }] : []),
     { to: '/settings', label: 'Gym Settings', icon: Settings },
   ];
