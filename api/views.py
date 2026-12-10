@@ -19,7 +19,17 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import ActivityLog, Attendance, Expense, Gym, Member, MembershipFreeze, Payment, UserProfile
+from .models import (
+    ActivityLog,
+    Attendance,
+    DailyCashClosing,
+    Expense,
+    Gym,
+    Member,
+    MembershipFreeze,
+    Payment,
+    UserProfile,
+)
 from .notifications import generate_invoice_pdf, run_daily_automations, send_payment_invoice_async
 from .permissions import IsGymOwner, IsGymUser, IsSubscriptionActive
 from .serializers import (
@@ -85,6 +95,57 @@ def filter_due_members(members_qs):
             Q(status='expired') | Q(fees_amount__gt=F('amount_paid'))
         ).order_by('expiry_date')
     )
+
+
+def _user_display_name(user):
+    if not user:
+        return 'System'
+    if hasattr(user, 'profile'):
+        return f"{user.profile.name} ({user.profile.role})"
+    return user.username
+
+
+def _serialize_closing(c):
+    created_dt = timezone.localtime(c.created_at) if timezone.is_aware(c.created_at) else c.created_at
+    verified_dt = None
+    if c.verified_at:
+        vdt = timezone.localtime(c.verified_at) if timezone.is_aware(c.verified_at) else c.verified_at
+        verified_dt = vdt.strftime('%d-%b-%Y %I:%M %p')
+    return {
+        'id': c.id,
+        'closing_date': c.closing_date.strftime('%Y-%m-%d'),
+        'cash_collection': float(c.cash_collection),
+        'upi_collection': float(c.upi_collection),
+        'other_collection': float(c.other_collection),
+        'total_collection': float(c.cash_collection + c.upi_collection + c.other_collection),
+        'total_expenses': float(c.total_expenses),
+        'expected_cash': float(c.expected_cash),
+        'actual_cash': float(c.actual_cash),
+        'difference': float(c.difference),
+        'has_discrepancy': c.difference != Decimal('0'),
+        'notes': c.notes,
+        'submitted_by': _user_display_name(c.submitted_by),
+        'is_verified': c.is_verified,
+        'verified_by': _user_display_name(c.verified_by) if c.verified_by else None,
+        'verified_at': verified_dt,
+        'created_at': created_dt.strftime('%d-%b-%Y %I:%M %p'),
+    }
+
+
+def _compute_daily_totals(gym, target_date):
+    payments_qs = Payment.objects.filter(gym=gym, payment_date__date=target_date)
+    cash_total = payments_qs.filter(payment_mode='cash').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+    upi_total = payments_qs.filter(payment_mode='upi').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+    other_total = payments_qs.exclude(payment_mode__in=['cash', 'upi']).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+    expenses_total = Expense.objects.filter(gym=gym, expense_date=target_date).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+    expected_cash = cash_total - expenses_total
+    return {
+        'cash_collection': cash_total,
+        'upi_collection': upi_total,
+        'other_collection': other_total,
+        'total_expenses': expenses_total,
+        'expected_cash': expected_cash,
+    }
 
 
 @api_view(['POST'])
@@ -869,13 +930,6 @@ def member_payment_history(request, pk):
 
     history = []
     for p in payments:
-        collected_name = 'System'
-        if p.collected_by:
-            if hasattr(p.collected_by, 'profile'):
-                collected_name = f"{p.collected_by.profile.name} ({p.collected_by.profile.role})"
-            else:
-                collected_name = p.collected_by.username
-
         local_dt = timezone.localtime(p.payment_date) if timezone.is_aware(p.payment_date) else p.payment_date
         history.append({
             'id': p.id,
@@ -883,7 +937,7 @@ def member_payment_history(request, pk):
             'amount': float(p.amount),
             'payment_mode': p.payment_mode,
             'payment_date': local_dt.strftime('%d-%b-%Y %I:%M %p'),
-            'collected_by': collected_name,
+            'collected_by': _user_display_name(p.collected_by),
             'status': 'completed',
         })
 
@@ -1019,3 +1073,129 @@ def member_freeze_view(request, pk):
             'new_expiry_date': freeze.new_expiry_date.strftime('%Y-%m-%d'),
         },
     }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def daily_cash_closing(request):
+    profile = request.user.profile
+    gym = profile.gym
+
+    date_param = request.query_params.get('date') or request.data.get('closing_date')
+    target_date = timezone.localdate()
+    if date_param:
+        try:
+            target_date = datetime.strptime(str(date_param).strip(), '%Y-%m-%d').date()
+        except ValueError:
+            return Response({'error': 'Date format YYYY-MM-DD hona chahiye.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if request.method == 'GET':
+        totals = _compute_daily_totals(gym, target_date)
+        existing = DailyCashClosing.objects.filter(gym=gym, closing_date=target_date).first()
+        history_qs = (
+            DailyCashClosing.objects.filter(gym=gym)
+            .select_related('submitted_by', 'submitted_by__profile', 'verified_by', 'verified_by__profile')
+            .order_by('-closing_date', '-created_at')[:30]
+        )
+
+        return Response({
+            'date': target_date.strftime('%Y-%m-%d'),
+            'live_summary': {
+                'cash_collection': float(totals['cash_collection']),
+                'upi_collection': float(totals['upi_collection']),
+                'other_collection': float(totals['other_collection']),
+                'total_collection': float(
+                    totals['cash_collection'] + totals['upi_collection'] + totals['other_collection']
+                ),
+                'total_expenses': float(totals['total_expenses']),
+                'expected_cash': float(totals['expected_cash']),
+            },
+            'today_closing': _serialize_closing(existing) if existing else None,
+            'history': [_serialize_closing(c) for c in history_qs],
+        })
+
+    actual_cash = parse_decimal(request.data.get('actual_cash'))
+    if actual_cash is None or actual_cash < Decimal('0'):
+        return Response({'error': 'Valid Actual Cash amount dalein.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    notes = str(request.data.get('notes', '')).strip()
+
+    with transaction.atomic():
+        if DailyCashClosing.objects.filter(gym=gym, closing_date=target_date).exists():
+            return Response(
+                {'error': f'{target_date} ki Daily Cash Closing pehle hi submit ho chuki hai (edit allowed nahi hai).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        totals = _compute_daily_totals(gym, target_date)
+        expected_cash = totals['expected_cash']
+        difference = actual_cash - expected_cash
+
+        closing = DailyCashClosing.objects.create(
+            gym=gym,
+            closing_date=target_date,
+            cash_collection=totals['cash_collection'],
+            upi_collection=totals['upi_collection'],
+            other_collection=totals['other_collection'],
+            total_expenses=totals['total_expenses'],
+            expected_cash=expected_cash,
+            actual_cash=actual_cash,
+            difference=difference,
+            notes=notes,
+            submitted_by=request.user,
+            is_verified=(profile.role == 'owner'),
+            verified_by=(request.user if profile.role == 'owner' else None),
+            verified_at=(timezone.now() if profile.role == 'owner' else None),
+        )
+
+        discrepancy_tag = f" [DISCREPANCY ALERT: ₹{difference}]" if difference != Decimal('0') else " [Matched]"
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='CASH_CLOSING',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=(
+                f"Daily Cash Closing ({target_date}): Expected ₹{expected_cash}, "
+                f"Actual ₹{actual_cash}, Diff ₹{difference}.{discrepancy_tag}"
+            ),
+        )
+
+    return Response({
+        'message': (
+            f'Cash Closing submit ho gayi! Discrepancy Alert: ₹{difference}'
+            if difference != Decimal('0')
+            else 'Daily Cash Closing submit ho gayi — Cash bilkul match hua!'
+        ),
+        'closing': _serialize_closing(closing),
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH'])
+@permission_classes([IsGymOwner, IsSubscriptionActive])
+def verify_cash_closing(request, pk):
+    profile = request.user.profile
+    gym = profile.gym
+
+    with transaction.atomic():
+        closing = DailyCashClosing.objects.select_for_update().filter(id=pk, gym=gym).first()
+        if not closing:
+            return Response({'error': 'Cash closing record nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if closing.is_verified:
+            return Response({'message': 'Yeh closing pehle se verified hai.', 'closing': _serialize_closing(closing)})
+
+        closing.is_verified = True
+        closing.verified_by = request.user
+        closing.verified_at = timezone.now()
+        closing.save(update_fields=['is_verified', 'verified_by', 'verified_at'])
+
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='VERIFY_CLOSING',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=f"{closing.closing_date} ki Daily Cash Closing verify ki gayi (Diff: ₹{closing.difference}).",
+        )
+
+    return Response({
+        'message': f'{closing.closing_date} ki Cash Closing verify ho gayi!',
+        'closing': _serialize_closing(closing),
+    })

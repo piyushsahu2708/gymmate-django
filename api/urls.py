@@ -23,6 +23,10 @@ urlpatterns = [
     path('payments/<int:pk>/', views.edit_payment, name='edit_payment'),
     path('payments/<int:pk>/invoice/', views.download_invoice_pdf, name='download_invoice_pdf'),
 
+    # Daily Cash Closing
+    path('cash-closing/', views.daily_cash_closing, name='daily_cash_closing'),
+    path('cash-closing/<int:pk>/verify/', views.verify_cash_closing, name='verify_cash_closing'),
+
     # QR Gate Attendance
     path('attendance/checkin/<int:gym_id>/', views.qr_attendance_checkin, name='qr_attendance_checkin'),
     path('attendance/today/', views.today_attendance_list, name='today_attendance_list'),

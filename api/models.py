@@ -130,6 +130,8 @@ class ActivityLog(models.Model):
         ('DELETE_EXPENSE', 'Delete Expense'),
         ('EXPORT_MEMBERS', 'Export Members'),
         ('FREEZE_MEMBER', 'Freeze Member'),
+        ('CASH_CLOSING', 'Daily Cash Closing'),
+        ('VERIFY_CLOSING', 'Verify Cash Closing'),
     )
 
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='activity_logs')
@@ -181,3 +183,33 @@ class MembershipFreeze(models.Model):
 
     def __str__(self):
         return f"{self.member.name} Frozen ({self.start_date} to {self.end_date})"
+
+
+# 9. Daily Cash Closing Table
+class DailyCashClosing(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='cash_closings')
+    closing_date = models.DateField(default=timezone.localdate)
+    cash_collection = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    upi_collection = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    other_collection = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    total_expenses = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    expected_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    actual_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    difference = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    notes = models.TextField(blank=True, default='')
+    submitted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='submitted_closings'
+    )
+    is_verified = models.BooleanField(default=False)
+    verified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='verified_closings'
+    )
+    verified_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('gym', 'closing_date')
+        ordering = ['-closing_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.gym.gym_name} - {self.closing_date} (Diff: ₹{self.difference})"
