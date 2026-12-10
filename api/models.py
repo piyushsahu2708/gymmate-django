@@ -8,6 +8,10 @@ def default_trial_expiry():
     return timezone.now().date() + timedelta(days=15)
 
 
+def default_current_time():
+    return timezone.localtime().time()
+
+
 # 1. Gyms Table (Har Gym ka alag data, branding, aur apna Email/WhatsApp setup)
 class Gym(models.Model):
     STATUS_CHOICES = (
@@ -62,11 +66,19 @@ class Member(models.Model):
         ('expired', 'Expired'),
         ('frozen', 'Frozen'),
     )
+    GENDER_CHOICES = (
+        ('male', 'Male'),
+        ('female', 'Female'),
+        ('other', 'Other'),
+    )
 
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='members')
     name = models.CharField(max_length=150)
     phone = models.CharField(max_length=15)
     email = models.EmailField(blank=True, null=True)
+    gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, default='')
+    emergency_contact = models.CharField(max_length=20, blank=True, default='')
+    profile_photo = models.ImageField(upload_to='member_photos/', blank=True, null=True)
     plan_months = models.IntegerField(default=1)
     fees_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
@@ -74,6 +86,14 @@ class Member(models.Model):
     expiry_date = models.DateField()
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='active')
     last_attendance_date = models.DateField(blank=True, null=True)
+
+    # Soft Delete / 30-day Recycle Bin
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(blank=True, null=True)
+    deleted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='deleted_members'
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -115,7 +135,10 @@ class Attendance(models.Model):
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='attendances')
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='attendances')
     date = models.DateField(default=timezone.now)
-    time = models.TimeField(auto_now_add=True)
+    time = models.TimeField(default=default_current_time)
+    is_manual = models.BooleanField(default=False)
+    correction_reason = models.CharField(max_length=255, blank=True, default='')
+    marked_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
 
     def __str__(self):
         return f"{self.member.name} - {self.date}"
@@ -125,6 +148,8 @@ class Attendance(models.Model):
 class ActivityLog(models.Model):
     ACTION_CHOICES = (
         ('DELETE_MEMBER', 'Delete Member'),
+        ('RESTORE_MEMBER', 'Restore Member'),
+        ('PERMANENT_DELETE_MEMBER', 'Permanent Delete Member'),
         ('EDIT_PAYMENT', 'Edit Payment'),
         ('EDIT_MEMBER', 'Edit Member'),
         ('DELETE_EXPENSE', 'Delete Expense'),
@@ -132,6 +157,8 @@ class ActivityLog(models.Model):
         ('FREEZE_MEMBER', 'Freeze Member'),
         ('CASH_CLOSING', 'Daily Cash Closing'),
         ('VERIFY_CLOSING', 'Verify Cash Closing'),
+        ('MANUAL_ATTENDANCE', 'Manual Attendance'),
+        ('REFUND_PAYMENT', 'Refund Payment'),
     )
 
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='activity_logs')
@@ -213,3 +240,52 @@ class DailyCashClosing(models.Model):
 
     def __str__(self):
         return f"{self.gym.gym_name} - {self.closing_date} (Diff: ₹{self.difference})"
+
+
+# 10. Refund Management Table
+class Refund(models.Model):
+    STATUS_CHOICES = (
+        ('pending', 'Pending Approval'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    )
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='refunds')
+    payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name='refunds')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='refunds')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    reason = models.CharField(max_length=255)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='pending')
+    requested_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='requested_refunds'
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_refunds'
+    )
+    approved_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Refund ₹{self.amount} - {self.member.name} ({self.status})"
+
+
+# 11. Staff Login History Table
+class StaffLoginHistory(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='login_histories')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='login_histories')
+    staff_name = models.CharField(max_length=150)
+    role = models.CharField(max_length=20, default='staff')
+    login_time = models.DateTimeField(auto_now_add=True)
+    logout_time = models.DateTimeField(blank=True, null=True)
+    last_active = models.DateTimeField(auto_now=True)
+    device_info = models.CharField(max_length=255, blank=True, default='')
+    ip_address = models.CharField(max_length=50, blank=True, default='')
+
+    class Meta:
+        ordering = ['-login_time']
+
+    def __str__(self):
+        return f"{self.staff_name} ({self.role}) - {self.login_time}"

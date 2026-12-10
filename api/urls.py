@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, pwa
+from . import views, pwa, phase2_views
 
 urlpatterns = [
     # Auth & Gym Profile
@@ -7,6 +7,7 @@ urlpatterns = [
     path('auth/login/', views.login_user, name='login_user'),
     path('gym/profile/', views.gym_profile, name='gym_profile'),
     path('gym/staff/', views.manage_staff, name='manage_staff'),
+    path('staff/login-history/', phase2_views.staff_login_history, name='staff_login_history'),
 
     # Dynamic PWA Branding (Gym-specific Manifest & Icons)
     path('pwa/<int:gym_id>/manifest.json', pwa.pwa_manifest, name='pwa_manifest'),
@@ -18,25 +19,34 @@ urlpatterns = [
     path('members/bulk-add/', views.bulk_add_members, name='bulk_add_members'),
     path('members/missing/', views.missing_members_list, name='missing_members_list'),
     path('members/export/', views.export_members, name='export_members'),
+    path('members/recycle-bin/', phase2_views.recycle_bin_members, name='recycle_bin_members'),
     path('members/<int:pk>/', views.member_detail, name='member_detail'),
+    path('members/<int:pk>/restore/', phase2_views.restore_member, name='restore_member'),
+    path('members/<int:pk>/permanent-delete/', phase2_views.permanent_delete_member, name='permanent_delete_member'),
     path('members/<int:pk>/payments/', views.member_payment_history, name='member_payment_history'),
     path('members/<int:pk>/freeze/', views.member_freeze_view, name='member_freeze_view'),
+    path('members/<int:pk>/attendance-calendar/', phase2_views.member_attendance_calendar, name='member_attendance_calendar'),
 
-    # Payments, Renewals & PDF Invoice Download
+    # Payments, Renewals, Refunds & PDF Invoice Download
     path('payments/', views.payments_list_collect, name='payments_list_collect'),
     path('payments/<int:pk>/', views.edit_payment, name='edit_payment'),
     path('payments/<int:pk>/invoice/', views.download_invoice_pdf, name='download_invoice_pdf'),
+    path('refunds/', phase2_views.refunds_list_create, name='refunds_list_create'),
+    path('refunds/<int:pk>/action/', phase2_views.approve_reject_refund, name='approve_reject_refund'),
 
     # Daily Cash Closing
     path('cash-closing/', views.daily_cash_closing, name='daily_cash_closing'),
     path('cash-closing/<int:pk>/verify/', views.verify_cash_closing, name='verify_cash_closing'),
 
-    # QR Gate Attendance
+    # QR Gate Attendance, Manual Attendance & Reports
     path('attendance/checkin/<int:gym_id>/', views.qr_attendance_checkin, name='qr_attendance_checkin'),
     path('attendance/today/', views.today_attendance_list, name='today_attendance_list'),
+    path('attendance/manual/', phase2_views.manual_attendance_mark, name='manual_attendance_mark'),
+    path('attendance/reports/', phase2_views.attendance_reports, name='attendance_reports'),
 
-    # Owner Security Logs & Manual Reminder Trigger
+    # Owner Security Logs, Daily Summary & Manual Reminder Trigger
     path('activity-logs/', views.owner_activity_logs, name='owner_activity_logs'),
+    path('reports/daily-summary/', phase2_views.daily_owner_summary, name='daily_owner_summary'),
     path('reminders/trigger/', views.trigger_reminders_now, name='trigger_reminders_now'),
 
     # Gym Expenses & Net Profit (Owner Only)
