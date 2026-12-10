@@ -5,6 +5,7 @@ import Signup from './pages/Signup';
 import Dashboard from './pages/Dashboard';
 import Members from './pages/Members';
 import Payments from './pages/Payments';
+import CashClosing from './pages/CashClosing';
 import Attendance from './pages/Attendance';
 import CheckIn from './pages/CheckIn';
 import Expenses from './pages/Expenses';
@@ -45,6 +46,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <Payments />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/cash-closing"
+          element={
+            <ProtectedRoute>
+              <CashClosing />
             </ProtectedRoute>
           }
         />

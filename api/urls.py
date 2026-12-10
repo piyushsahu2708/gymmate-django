@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import views, pwa
 
 urlpatterns = [
     # Auth & Gym Profile
@@ -7,6 +7,10 @@ urlpatterns = [
     path('auth/login/', views.login_user, name='login_user'),
     path('gym/profile/', views.gym_profile, name='gym_profile'),
     path('gym/staff/', views.manage_staff, name='manage_staff'),
+
+    # Dynamic PWA Branding (Gym-specific Manifest & Icons)
+    path('pwa/<int:gym_id>/manifest.json', pwa.pwa_manifest, name='pwa_manifest'),
+    path('pwa/<int:gym_id>/icon/<int:size>.png', pwa.pwa_icon, name='pwa_icon'),
 
     # Dashboard & Members
     path('dashboard/', views.dashboard_summary, name='dashboard_summary'),
