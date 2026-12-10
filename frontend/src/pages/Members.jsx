@@ -139,6 +139,43 @@ export default function Members() {
     fetchMembers(search, statusFilter);
   };
 
+  const downloadMembersCsvFallback = (list) => {
+    const headers = [
+      'ID', 'Name', 'Phone', 'Email', 'PlanMonths',
+      'JoinDate', 'ExpiryDate', 'Fees', 'Paid', 'PendingDue', 'Status',
+    ];
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      headers.map(escapeCsv).join(','),
+      ...list.map((m) =>
+        [
+          m.id,
+          m.name,
+          m.phone,
+          m.email || '',
+          m.plan_months,
+          m.join_date || '',
+          m.expiry_date || '',
+          m.fees_amount,
+          m.amount_paid,
+          m.pending_due,
+          m.status,
+        ]
+          .map(escapeCsv)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `GymMate_members_${todayISO()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
   const handleExport = async (format) => {
     setExporting(format);
     setError('');
@@ -147,14 +184,27 @@ export default function Members() {
       if (search.trim()) params.search = search.trim();
       if (statusFilter !== 'all') params.status = statusFilter;
 
-      const res = await api.get('/members/export/', {
-        params,
-        responseType: 'blob',
-      });
+      let res;
+      try {
+        res = await api.get('/export-members/', {
+          params,
+          responseType: 'blob',
+        });
+      } catch (firstErr) {
+        if (firstErr.response?.status === 404) {
+          res = await api.get('/members/export/', {
+            params,
+            responseType: 'blob',
+          });
+        } else {
+          throw firstErr;
+        }
+      }
 
       const disposition = res.headers?.['content-disposition'] || '';
       const match = disposition.match(/filename="?([^"]+)"?/i);
-      const filename = match?.[1] || `GymMate_members_${todayISO()}.${format}`;
+      const ext = format === 'csv' ? 'csv' : 'xlsx';
+      const filename = match?.[1] || `GymMate_members_${todayISO()}.${ext}`;
 
       const blobUrl = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
@@ -165,22 +215,14 @@ export default function Members() {
       link.remove();
       window.URL.revokeObjectURL(blobUrl);
 
-      showToast(`Members ${format.toUpperCase()} file download ho gayi!`);
+      showToast(`Members ${ext.toUpperCase()} file download ho gayi!`);
     } catch (err) {
-      let msg = 'Export fail ho gaya. Dobara try karein.';
-      const blobData = err.response?.data;
-      if (blobData instanceof Blob) {
-        try {
-          const text = await blobData.text();
-          const parsed = JSON.parse(text);
-          msg = parsed?.error || parsed?.detail || msg;
-        } catch {
-          // keep default message
-        }
-      } else if (err.response?.data?.error) {
-        msg = err.response.data.error;
+      if (err.response?.status === 404 && members.length > 0) {
+        downloadMembersCsvFallback(members);
+        showToast('Server export route 404 tha, isliye members CSV turant download kar di gayi!');
+      } else {
+        setError('Export fail ho gaya. Dobara try karein.');
       }
-      setError(msg);
     } finally {
       setExporting('');
     }

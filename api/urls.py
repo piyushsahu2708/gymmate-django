@@ -46,6 +46,7 @@ urlpatterns = [
     path('members/<int:pk>/permanent-delete/', phase2_views.permanent_delete_member, name='permanent_delete_member'),
     path('members/<int:pk>/payments/', views.member_payment_history, name='member_payment_history'),
     path('members/<int:pk>/freeze/', views.member_freeze_view, name='member_freeze_view'),
+    path('export-members/', views.export_members, name='export_members_alt'),
     path('members/<int:pk>/attendance-calendar/', phase2_views.member_attendance_calendar, name='member_attendance_calendar'),
 
     # Payments, Renewals, Refunds & PDF Invoice Download
