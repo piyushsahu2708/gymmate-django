@@ -1,5 +1,5 @@
 import csv
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
@@ -19,7 +19,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import ActivityLog, Attendance, Expense, Gym, Member, Payment, UserProfile
+from .models import ActivityLog, Attendance, Expense, Gym, Member, MembershipFreeze, Payment, UserProfile
 from .notifications import generate_invoice_pdf, run_daily_automations, send_payment_invoice_async
 from .permissions import IsGymOwner, IsGymUser, IsSubscriptionActive
 from .serializers import (
@@ -50,6 +50,23 @@ def get_tokens_for_profile(profile):
 
 def sync_member_statuses(gym):
     today = timezone.localdate()
+    frozen_member_ids = list(
+        MembershipFreeze.objects.filter(
+            gym=gym,
+            start_date__lte=today,
+            end_date__gte=today,
+        ).values_list('member_id', flat=True)
+    )
+    if frozen_member_ids:
+        Member.objects.filter(gym=gym, id__in=frozen_member_ids).exclude(status='frozen').update(status='frozen')
+
+    Member.objects.filter(gym=gym, status='frozen').exclude(id__in=frozen_member_ids).filter(
+        expiry_date__gte=today
+    ).update(status='active')
+    Member.objects.filter(gym=gym, status='frozen').exclude(id__in=frozen_member_ids).filter(
+        expiry_date__lt=today
+    ).update(status='expired')
+
     Member.objects.filter(gym=gym, status='active', expiry_date__lt=today).update(status='expired')
 
 
@@ -240,7 +257,7 @@ def members_list_create(request):
 
         if search:
             queryset = queryset.filter(Q(name__icontains=search) | Q(phone__icontains=search))
-        if status_filter in {'active', 'expired'}:
+        if status_filter in {'active', 'expired', 'frozen'}:
             queryset = queryset.filter(status=status_filter)
         elif status_filter == 'due':
             queryset = filter_due_members(queryset)
@@ -880,3 +897,125 @@ def member_payment_history(request, pk):
         },
         'payments': history,
     })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def member_freeze_view(request, pk):
+    profile = request.user.profile
+    gym = profile.gym
+    sync_member_statuses(gym)
+
+    member = Member.objects.filter(id=pk, gym=gym).first()
+    if not member:
+        return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if request.method == 'GET':
+        freezes = MembershipFreeze.objects.filter(gym=gym, member=member).order_by('-created_at')
+        data = [
+            {
+                'id': f.id,
+                'start_date': f.start_date.strftime('%Y-%m-%d'),
+                'end_date': f.end_date.strftime('%Y-%m-%d'),
+                'duration_days': f.duration_days,
+                'reason': f.reason,
+                'previous_expiry_date': f.previous_expiry_date.strftime('%Y-%m-%d'),
+                'new_expiry_date': f.new_expiry_date.strftime('%Y-%m-%d'),
+                'created_at': (
+                    timezone.localtime(f.created_at) if timezone.is_aware(f.created_at) else f.created_at
+                ).strftime('%d-%b-%Y %I:%M %p'),
+            }
+            for f in freezes
+        ]
+        return Response({
+            'member': MemberSerializer(member).data,
+            'freezes': data,
+        })
+
+    if profile.role != 'owner':
+        return Response(
+            {'error': 'Sirf Gym Owner hi membership freeze kar sakta hai.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    start_raw = str(request.data.get('start_date', '')).strip()
+    end_raw = str(request.data.get('end_date', '')).strip()
+    reason = str(request.data.get('reason', '')).strip()
+
+    if not start_raw or not end_raw or not reason:
+        return Response(
+            {'error': 'Start date, End date aur Reason teeno zaroori hain.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        start_date = datetime.strptime(start_raw, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_raw, '%Y-%m-%d').date()
+    except ValueError:
+        return Response({'error': 'Date format YYYY-MM-DD hona chahiye.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if end_date < start_date:
+        return Response(
+            {'error': 'End date, Start date ke baad ya barabar honi chahiye.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    duration_days = (end_date - start_date).days + 1
+    today = timezone.localdate()
+
+    with transaction.atomic():
+        member = Member.objects.select_for_update().filter(id=pk, gym=gym).first()
+        overlap = MembershipFreeze.objects.filter(
+            gym=gym,
+            member=member,
+            start_date__lte=end_date,
+            end_date__gte=start_date,
+        ).exists()
+        if overlap:
+            return Response(
+                {'error': 'In dates mein pehle se ek freeze period active/scheduled hai.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        old_expiry = member.expiry_date
+        new_expiry = old_expiry + timedelta(days=duration_days)
+        member.expiry_date = new_expiry
+        if start_date <= today <= end_date:
+            member.status = 'frozen'
+        member.save(update_fields=['expiry_date', 'status'])
+
+        freeze = MembershipFreeze.objects.create(
+            gym=gym,
+            member=member,
+            start_date=start_date,
+            end_date=end_date,
+            duration_days=duration_days,
+            reason=reason,
+            previous_expiry_date=old_expiry,
+            new_expiry_date=new_expiry,
+            created_by=request.user,
+        )
+
+        ActivityLog.objects.create(
+            gym=gym,
+            action_type='FREEZE_MEMBER',
+            performed_by=f'{profile.name} ({profile.role})',
+            details=(
+                f"Member '{member.name}' ko {duration_days} din ({start_date} se {end_date}) "
+                f"freeze kiya gaya. Reason: {reason}. Expiry: {old_expiry} -> {new_expiry}"
+            ),
+        )
+
+    return Response({
+        'message': f'{member.name} ki membership {duration_days} din ke liye freeze ho gayi (Expiry: {new_expiry}).',
+        'member': MemberSerializer(member).data,
+        'freeze': {
+            'id': freeze.id,
+            'start_date': freeze.start_date.strftime('%Y-%m-%d'),
+            'end_date': freeze.end_date.strftime('%Y-%m-%d'),
+            'duration_days': freeze.duration_days,
+            'reason': freeze.reason,
+            'previous_expiry_date': freeze.previous_expiry_date.strftime('%Y-%m-%d'),
+            'new_expiry_date': freeze.new_expiry_date.strftime('%Y-%m-%d'),
+        },
+    }, status=status.HTTP_201_CREATED)

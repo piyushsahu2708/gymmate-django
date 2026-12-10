@@ -60,6 +60,7 @@ class Member(models.Model):
     STATUS_CHOICES = (
         ('active', 'Active'),
         ('expired', 'Expired'),
+        ('frozen', 'Frozen'),
     )
 
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='members')
@@ -127,6 +128,8 @@ class ActivityLog(models.Model):
         ('EDIT_PAYMENT', 'Edit Payment'),
         ('EDIT_MEMBER', 'Edit Member'),
         ('DELETE_EXPENSE', 'Delete Expense'),
+        ('EXPORT_MEMBERS', 'Export Members'),
+        ('FREEZE_MEMBER', 'Freeze Member'),
     )
 
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='activity_logs')
@@ -161,3 +164,20 @@ class Expense(models.Model):
 
     def __str__(self):
         return f"{self.title} - ₹{self.amount}"
+
+
+# 8. Membership Freeze History Table
+class MembershipFreeze(models.Model):
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='membership_freezes')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='freezes')
+    start_date = models.DateField()
+    end_date = models.DateField()
+    duration_days = models.IntegerField()
+    reason = models.CharField(max_length=255)
+    previous_expiry_date = models.DateField()
+    new_expiry_date = models.DateField()
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.member.name} Frozen ({self.start_date} to {self.end_date})"

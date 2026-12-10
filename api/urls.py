@@ -16,6 +16,7 @@ urlpatterns = [
     path('members/export/', views.export_members, name='export_members'),
     path('members/<int:pk>/', views.member_detail, name='member_detail'),
     path('members/<int:pk>/payments/', views.member_payment_history, name='member_payment_history'),
+    path('members/<int:pk>/freeze/', views.member_freeze_view, name='member_freeze_view'),
 
     # Payments, Renewals & PDF Invoice Download
     path('payments/', views.payments_list_collect, name='payments_list_collect'),
