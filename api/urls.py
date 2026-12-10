@@ -15,7 +15,8 @@ urlpatterns = [
     path('members/missing/', views.missing_members_list, name='missing_members_list'),
     path('members/export/', views.export_members, name='export_members'),
     path('members/<int:pk>/', views.member_detail, name='member_detail'),
-    
+    path('members/<int:pk>/payments/', views.member_payment_history, name='member_payment_history'),
+
     # Payments, Renewals & PDF Invoice Download
     path('payments/', views.payments_list_collect, name='payments_list_collect'),
     path('payments/<int:pk>/', views.edit_payment, name='edit_payment'),
@@ -32,5 +33,4 @@ urlpatterns = [
     # Gym Expenses & Net Profit (Owner Only)
     path('expenses/', views.expenses_list_create, name='expenses_list_create'),
     path('expenses/<int:pk>/', views.expense_detail, name='expense_detail'),
-
 ]

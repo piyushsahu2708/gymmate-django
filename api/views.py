@@ -834,3 +834,49 @@ def export_members(request):
     )
     response['Content-Disposition'] = f'attachment; filename="{safe_gym}_members_{date_str}.xlsx"'
     return response
+
+
+@api_view(['GET'])
+@permission_classes([IsGymUser, IsSubscriptionActive])
+def member_payment_history(request, pk):
+    gym = request.user.profile.gym
+    member = Member.objects.filter(id=pk, gym=gym).first()
+    if not member:
+        return Response({'error': 'Member nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+    payments = (
+        Payment.objects.filter(gym=gym, member=member)
+        .select_related('collected_by', 'collected_by__profile')
+        .order_by('-payment_date')
+    )
+
+    history = []
+    for p in payments:
+        collected_name = 'System'
+        if p.collected_by:
+            if hasattr(p.collected_by, 'profile'):
+                collected_name = f"{p.collected_by.profile.name} ({p.collected_by.profile.role})"
+            else:
+                collected_name = p.collected_by.username
+
+        local_dt = timezone.localtime(p.payment_date) if timezone.is_aware(p.payment_date) else p.payment_date
+        history.append({
+            'id': p.id,
+            'invoice_number': p.invoice_number or f'INV-{p.id}',
+            'amount': float(p.amount),
+            'payment_mode': p.payment_mode,
+            'payment_date': local_dt.strftime('%d-%b-%Y %I:%M %p'),
+            'collected_by': collected_name,
+            'status': 'completed',
+        })
+
+    return Response({
+        'member': MemberSerializer(member).data,
+        'summary': {
+            'total_fees': float(member.fees_amount),
+            'total_paid': float(member.amount_paid),
+            'pending_due': float(member.pending_due),
+            'total_transactions': len(history),
+        },
+        'payments': history,
+    })
