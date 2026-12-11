@@ -25,20 +25,24 @@ export function getStoredBranding() {
   try {
     const raw = localStorage.getItem(BRANDING_STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.gym_name || parsed.gym_id)) {
+        return parsed;
+      }
     }
   } catch {
-    // ignore storage errors
+    // ignore
   }
 
   try {
     const userRaw = localStorage.getItem('user');
     if (userRaw) {
       const u = JSON.parse(userRaw);
-      if (u?.gym_id || u?.gym_name) {
+      if (u && (u.gym_id || u.gym_name)) {
         return {
-          gym_id: u.gym_id,
-          gym_name: u.gym_name,
+          gym_id: u.gym_id ?? '',
+          gym_name: u.gym_name || '',
+          slug: slugifyGymName(u.gym_name || ''),
           logo_url: u.logo_url || null,
         };
       }
@@ -50,16 +54,29 @@ export function getStoredBranding() {
   return null;
 }
 
-function upsertLink(rel, href, extraAttrs = {}) {
+function setHeadLink(rel, href, attrs = {}) {
   if (typeof document === 'undefined' || !href) return;
-  let el = document.querySelector(`link[rel="${rel}"]`);
-  if (!el) {
-    el = document.createElement('link');
-    el.setAttribute('rel', rel);
-    document.head.appendChild(el);
+  let link = document.querySelector(`link[rel="${rel}"]`);
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = rel;
+    document.head.appendChild(link);
   }
-  el.setAttribute('href', href);
-  Object.entries(extraAttrs).forEach(([k, v]) => el.setAttribute(k, v));
+  link.href = href;
+  Object.entries(attrs).forEach(([key, val]) => {
+    link.setAttribute(key, val);
+  });
+}
+
+function setMetaTag(name, content) {
+  if (typeof document === 'undefined' || !content) return;
+  let meta = document.querySelector(`meta[name="${name}"]`);
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = name;
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute('content', content);
 }
 
 export function applyGymBranding(gymData) {
@@ -69,33 +86,53 @@ export function applyGymBranding(gymData) {
   const gymName = String(gymData.gym_name || gymData.name || '').trim();
   const logoUrl = resolveLogoUrl(gymData);
   const slug = slugifyGymName(gymName);
+  const version = encodeURIComponent(
+    `${gymId || '0'}-${gymName}-${String(logoUrl || 'default').slice(-20)}`.replace(/\s+/g, '_')
+  );
 
-  const payload = {
+  const stored = {
     gym_id: gymId,
     gym_name: gymName,
     slug,
     logo_url: logoUrl,
+    version,
     updated_at: Date.now(),
   };
 
   try {
-    localStorage.setItem(BRANDING_STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(BRANDING_STORAGE_KEY, JSON.stringify(stored));
+    const userRaw = localStorage.getItem('user');
+    if (userRaw) {
+      const u = JSON.parse(userRaw);
+      localStorage.setItem(
+        'user',
+        JSON.stringify({
+          ...u,
+          gym_id: gymId || u.gym_id,
+          gym_name: gymName || u.gym_name,
+          logo_url: logoUrl,
+        })
+      );
+    }
   } catch {
     // ignore
   }
 
   if (gymName) {
-    document.title = `${gymName} — Gym Management`;
+    document.title = gymName;
+    setMetaTag('apple-mobile-web-app-title', gymName);
+    setMetaTag('application-name', gymName);
   }
 
-  const baseUrl = (api.defaults?.baseURL || '').replace(/\/+$/, '');
-  if (gymId && baseUrl) {
-    const ver = encodeURIComponent(String(logoUrl || gymName || '1').slice(-24));
-    upsertLink('manifest', `${baseUrl}/pwa/${gymId}/manifest.json?v=${ver}`);
-    upsertLink('apple-touch-icon', `${baseUrl}/pwa/${gymId}/icon/180.png?v=${ver}`, {
+  const rawBase = (api.defaults?.baseURL || '').replace(/\/+$/, '');
+  const apiBase = rawBase.endsWith('/api') ? rawBase : `${rawBase}/api`;
+
+  if (gymId && apiBase) {
+    setHeadLink('manifest', `${apiBase}/pwa/${gymId}/manifest.json?v=${version}`);
+    setHeadLink('apple-touch-icon', `${apiBase}/pwa/${gymId}/icon/180.png?v=${version}`, {
       sizes: '180x180',
     });
-    upsertLink('icon', `${baseUrl}/pwa/${gymId}/icon/192.png?v=${ver}`, {
+    setHeadLink('icon', `${apiBase}/pwa/${gymId}/icon/192.png?v=${version}`, {
       type: 'image/png',
       sizes: '192x192',
     });
@@ -109,25 +146,23 @@ export async function loadTenantBrandingFromUrl() {
   const qGymId = params.get('gym_id');
   const qSlug = params.get('gym') || params.get('slug');
 
-  // Subdomain support: e.g. ironfitness.gymmate.in
   const host = window.location.hostname || '';
   const parts = host.split('.');
   let subSlug = '';
-  if (parts.length >= 3 && !['www', 'app', 'gymmate-django'].includes(parts[0])) {
+  if (parts.length >= 3 && !['www', 'app', 'gymmate-django'].includes(parts[0].toLowerCase())) {
     subSlug = parts[0].toLowerCase();
   }
 
-  // Path support: e.g. /gym/iron-fitness
-  let pathSlug = '';
   const pathMatch = window.location.pathname.match(/^\/gym\/([^/]+)/i);
-  if (pathMatch?.[1]) {
-    pathSlug = pathMatch[1].toLowerCase();
-  }
+  const pathSlug = pathMatch?.[1] ? pathMatch[1].toLowerCase() : '';
 
   const targetSlug = qSlug || pathSlug || subSlug;
+
   if (!qGymId && !targetSlug) {
     const existing = getStoredBranding();
-    if (existing) applyGymBranding(existing);
+    if (existing) {
+      applyGymBranding(existing);
+    }
     return existing;
   }
 
@@ -140,7 +175,8 @@ export async function loadTenantBrandingFromUrl() {
       return res.data;
     }
   } catch {
-    // fallback safely without exposing another tenant
+    // ignore
   }
+
   return getStoredBranding();
 }
