@@ -45,11 +45,9 @@ export default function CashClosing() {
     try {
       const res = await api.get('/cash-closing/', { params: { date: targetDate } });
       setData(res.data);
-      if (!res.data.today_closing) {
-        setActualCash(String(res.data?.live_summary?.expected_cash ?? ''));
-      }
+      setActualCash('');
     } catch (err) {
-      setError(err.response?.data?.error || 'Cash closing load nahi ho payi.');
+      setError(err.response?.data?.error || 'Could not load cash closing data.');
     } finally {
       setLoading(false);
     }
@@ -61,6 +59,11 @@ export default function CashClosing() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (actualCash === '' || Number.isNaN(Number(actualCash)) || Number(actualCash) < 0) {
+      setError('Enter a valid actual cash amount.');
+      return;
+    }
+
     setSubmitting(true);
     setError('');
     try {
@@ -69,11 +72,12 @@ export default function CashClosing() {
         actual_cash: Number(actualCash),
         notes: notes.trim(),
       });
-      showToast(res.data.message || 'Daily Cash Closing submit ho gayi!');
+      showToast(res.data.message || 'Daily cash closing submitted.');
+      setActualCash('');
       setNotes('');
       fetchClosing(date);
     } catch (err) {
-      setError(err.response?.data?.error || 'Submit nahi ho paya.');
+      setError(err.response?.data?.error || 'Could not submit cash closing.');
     } finally {
       setSubmitting(false);
     }
@@ -84,10 +88,10 @@ export default function CashClosing() {
     setError('');
     try {
       const res = await api.patch(`/cash-closing/${id}/verify/`);
-      showToast(res.data.message || 'Closing verify ho gayi!');
+      showToast(res.data.message || 'Closing verified.');
       fetchClosing(date);
     } catch (err) {
-      setError(err.response?.data?.error || 'Verify nahi ho paya.');
+      setError(err.response?.data?.error || 'Could not verify closing.');
     } finally {
       setVerifyingId(null);
     }
@@ -95,8 +99,8 @@ export default function CashClosing() {
 
   const live = data?.live_summary || {};
   const todayClosing = data?.today_closing;
-  const previewDiff =
-    actualCash !== '' ? Number(actualCash) - Number(live.expected_cash || 0) : 0;
+  const hasActualInput = actualCash !== '' && !Number.isNaN(Number(actualCash));
+  const previewDiff = hasActualInput ? Number(actualCash) - Number(live.expected_cash || 0) : 0;
 
   return (
     <Layout title="Daily Cash Closing">
@@ -104,7 +108,7 @@ export default function CashClosing() {
         <div>
           <h2 className="text-2xl font-bold">Daily Cash Closing</h2>
           <p className="text-slate-400 text-sm">
-            Roz ka Cash, UPI, Kharcha aur Actual Cash tally karein
+            Expected Cash = Cash Collection − Today&apos;s Expenses
           </p>
         </div>
         <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
@@ -131,22 +135,33 @@ export default function CashClosing() {
       )}
 
       {loading ? (
-        <div className="p-10 text-center text-slate-400 text-sm">Load ho raha hai...</div>
+        <div className="space-y-3">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-20 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"
+            />
+          ))}
+        </div>
       ) : (
         <>
           {/* Live Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
               <p className="text-xs text-slate-400">Cash Collection</p>
-              <p className="text-xl font-bold text-emerald-400 mt-1">₹{live.cash_collection || 0}</p>
+              <p className="text-xl font-bold text-emerald-400 mt-1">
+                ₹{live.cash_collection || 0}
+              </p>
             </div>
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
               <p className="text-xs text-slate-400">UPI Collection</p>
               <p className="text-xl font-bold text-sky-400 mt-1">₹{live.upi_collection || 0}</p>
             </div>
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-              <p className="text-xs text-slate-400">Today's Expenses</p>
-              <p className="text-xl font-bold text-rose-400 mt-1">₹{live.total_expenses || 0}</p>
+              <p className="text-xs text-slate-400">Today&apos;s Expenses</p>
+              <p className="text-xl font-bold text-rose-400 mt-1">
+                ₹{live.total_expenses || 0}
+              </p>
             </div>
             <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4">
               <p className="text-xs text-slate-400">Expected Cash in Drawer</p>
@@ -171,7 +186,7 @@ export default function CashClosing() {
                     ) : (
                       <CheckCircle2 className="w-5 h-5 text-emerald-400" />
                     )}
-                    {date} ki Closing Submit Ho Chuki Hai
+                    Closing Submitted for {date}
                   </p>
                   <p className="text-xs text-slate-300 mt-1">
                     Expected: ₹{todayClosing.expected_cash} • Actual: ₹{todayClosing.actual_cash} •
@@ -185,7 +200,11 @@ export default function CashClosing() {
                     </strong>{' '}
                     • By {todayClosing.submitted_by}
                   </p>
+                  {todayClosing.notes && (
+                    <p className="text-xs text-slate-400 mt-1">Note: {todayClosing.notes}</p>
+                  )}
                 </div>
+
                 {todayClosing.is_verified ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-semibold">
                     <ShieldCheck className="w-4 h-4" />
@@ -193,6 +212,7 @@ export default function CashClosing() {
                   </span>
                 ) : isOwner ? (
                   <button
+                    type="button"
                     onClick={() => handleVerify(todayClosing.id)}
                     disabled={verifyingId === todayClosing.id}
                     className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold rounded-xl cursor-pointer"
@@ -225,7 +245,8 @@ export default function CashClosing() {
                     required
                     value={actualCash}
                     onChange={(e) => setActualCash(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    placeholder="e.g. 1500"
+                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
                 <div>
@@ -236,17 +257,19 @@ export default function CashClosing() {
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="e.g. Chillar / petty cash"
-                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    placeholder="e.g. Change or petty cash note"
+                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
-              {actualCash !== '' && previewDiff !== 0 && (
+              {hasActualInput && previewDiff !== 0 && (
                 <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  Discrepancy Alert: Difference ₹{previewDiff} hai. Submit hone par Owner log mein
-                  alert jayega.
+                  <span>
+                    Discrepancy Alert: Difference is <strong>₹{previewDiff}</strong>. An alert will
+                    be logged for the owner upon submission.
+                  </span>
                 </div>
               )}
 
@@ -268,7 +291,7 @@ export default function CashClosing() {
             </div>
             {!data?.history?.length ? (
               <div className="p-8 text-center text-slate-500 text-sm">
-                Abhi tak koi closing submit nahi hui hai.
+                No cash closings submitted yet.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -291,7 +314,8 @@ export default function CashClosing() {
                           <p className="text-[11px] text-slate-400">{c.submitted_by}</p>
                         </td>
                         <td className="px-4 py-3 text-slate-300">
-                          ₹{c.cash_collection} / <span className="text-sky-400">₹{c.upi_collection}</span>
+                          ₹{c.cash_collection} /{' '}
+                          <span className="text-sky-400">₹{c.upi_collection}</span>
                         </td>
                         <td className="px-4 py-3 text-slate-300">₹{c.expected_cash}</td>
                         <td className="px-4 py-3 text-white font-medium">₹{c.actual_cash}</td>
@@ -311,6 +335,7 @@ export default function CashClosing() {
                             </span>
                           ) : isOwner ? (
                             <button
+                              type="button"
                               onClick={() => handleVerify(c.id)}
                               disabled={verifyingId === c.id}
                               className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-xs font-medium cursor-pointer"

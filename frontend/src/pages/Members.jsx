@@ -122,9 +122,9 @@ export default function Members() {
       if (q.trim()) params.search = q.trim();
       if (st !== 'all') params.status = st;
       const res = await api.get('/members/', { params });
-      setMembers(res.data);
+      setMembers(Array.isArray(res.data) ? res.data : res.data?.results || []);
     } catch (err) {
-      setError(err.response?.data?.error || 'Members load nahi ho paye.');
+      setError(err.response?.data?.error || 'Could not load members. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -186,16 +186,10 @@ export default function Members() {
 
       let res;
       try {
-        res = await api.get('/export-members/', {
-          params,
-          responseType: 'blob',
-        });
+        res = await api.get('/export-members/', { params, responseType: 'blob' });
       } catch (firstErr) {
         if (firstErr.response?.status === 404) {
-          res = await api.get('/members/export/', {
-            params,
-            responseType: 'blob',
-          });
+          res = await api.get('/members/export/', { params, responseType: 'blob' });
         } else {
           throw firstErr;
         }
@@ -215,13 +209,13 @@ export default function Members() {
       link.remove();
       window.URL.revokeObjectURL(blobUrl);
 
-      showToast(`Members ${ext.toUpperCase()} file download ho gayi!`);
+      showToast(`Members ${ext.toUpperCase()} downloaded.`);
     } catch (err) {
       if (err.response?.status === 404 && members.length > 0) {
         downloadMembersCsvFallback(members);
-        showToast('Server export route 404 tha, isliye members CSV turant download kar di gayi!');
+        showToast('Exported CSV from current list.');
       } else {
-        setError('Export fail ho gaya. Dobara try karein.');
+        setError('Export failed. Please try again.');
       }
     } finally {
       setExporting('');
@@ -243,7 +237,7 @@ export default function Members() {
       const due = res.data?.summary?.pending_due || 0;
       setPartialAmount(due > 0 ? String(due) : '');
     } catch (err) {
-      setError(err.response?.data?.error || 'Payment history load nahi ho payi.');
+      setError(err.response?.data?.error || 'Could not load payment history.');
     } finally {
       setHistoryLoading(false);
     }
@@ -255,7 +249,7 @@ export default function Members() {
 
     const amt = Number(partialAmount);
     if (!amt || amt <= 0) {
-      setError('Valid payment amount dalein.');
+      setError('Enter a valid payment amount.');
       return;
     }
 
@@ -268,7 +262,7 @@ export default function Members() {
         payment_mode: partialMode,
         renew_months: 0,
       });
-      showToast(res.data.message || 'Payment collect ho gayi!');
+      showToast(res.data.message || 'Payment recorded.');
 
       const histRes = await api.get(`/members/${selectedMember.id}/payments/`);
       setHistoryData(histRes.data);
@@ -276,7 +270,7 @@ export default function Members() {
       setPartialAmount(nextDue > 0 ? String(nextDue) : '');
       fetchMembers(search, statusFilter);
     } catch (err) {
-      setError(err.response?.data?.error || 'Payment save nahi ho payi.');
+      setError(err.response?.data?.error || 'Could not save payment.');
     } finally {
       setCollecting(false);
     }
@@ -300,7 +294,7 @@ export default function Members() {
       link.remove();
       window.URL.revokeObjectURL(blobUrl);
     } catch {
-      setError('PDF receipt download nahi ho payi.');
+      setError('Could not download PDF receipt.');
     } finally {
       setDownloadingId(null);
     }
@@ -323,7 +317,7 @@ export default function Members() {
       setFreezeMember(res.data?.member || m);
       setFreezeHistory(res.data?.freezes || []);
     } catch (err) {
-      setError(err.response?.data?.error || 'Freeze history load nahi ho payi.');
+      setError(err.response?.data?.error || 'Could not load freeze history.');
     } finally {
       setFreezeLoading(false);
     }
@@ -341,7 +335,7 @@ export default function Members() {
         end_date: freezeForm.end_date,
         reason: freezeForm.reason.trim(),
       });
-      showToast(res.data.message || 'Membership freeze ho gayi!');
+      showToast(res.data.message || 'Membership frozen.');
 
       const histRes = await api.get(`/members/${freezeMember.id}/freeze/`);
       setFreezeMember(histRes.data?.member || freezeMember);
@@ -353,7 +347,7 @@ export default function Members() {
       });
       fetchMembers(search, statusFilter);
     } catch (err) {
-      setError(err.response?.data?.error || 'Membership freeze nahi ho payi.');
+      setError(err.response?.data?.error || 'Could not freeze membership.');
     } finally {
       setFreezing(false);
     }
@@ -410,11 +404,11 @@ export default function Members() {
     try {
       if (editingMember) {
         const res = await api.patch(`/members/${editingMember.id}/`, payload);
-        showToast(res.data.message || 'Member update ho gaya!');
+        showToast(res.data.message || 'Member updated.');
       } else {
         payload.payment_mode = form.payment_mode;
         const res = await api.post('/members/', payload);
-        showToast(res.data.message || 'Naya member add ho gaya!');
+        showToast(res.data.message || 'Member added.');
       }
       setModalOpen(false);
       fetchMembers(search, statusFilter);
@@ -423,7 +417,7 @@ export default function Members() {
       setError(
         typeof d === 'string'
           ? d
-          : d?.error || JSON.stringify(d) || 'Save karte waqt error aaya.'
+          : d?.error || JSON.stringify(d) || 'Error saving member.'
       );
     } finally {
       setSaving(false);
@@ -431,13 +425,13 @@ export default function Members() {
   };
 
   const handleDelete = async (m) => {
-    if (!window.confirm(`Kya aap "${m.name}" ko delete karna chahte hain?`)) return;
+    if (!window.confirm(`Delete "${m.name}"?`)) return;
     try {
       const res = await api.delete(`/members/${m.id}/`);
-      showToast(res.data.message || 'Member delete ho gaya.');
+      showToast(res.data.message || 'Member moved to Recycle Bin.');
       fetchMembers(search, statusFilter);
     } catch (err) {
-      setError(err.response?.data?.error || 'Delete nahi ho paya.');
+      setError(err.response?.data?.error || 'Could not delete member.');
     }
   };
 
@@ -464,10 +458,10 @@ export default function Members() {
 
       const issues = [];
       if (!name) issues.push('Name missing');
-      if (phone.length < 10) issues.push('Valid 10-digit phone chahiye');
-      if (!Number.isFinite(planMonths) || planMonths < 1) issues.push('Plan months >= 1');
-      if (!Number.isFinite(feesAmount) || feesAmount < 0) issues.push('Fees invalid');
-      if (!Number.isFinite(amountPaid) || amountPaid < 0) issues.push('Paid invalid');
+      if (phone.length < 10) issues.push('10-digit phone required');
+      if (!Number.isFinite(planMonths) || planMonths < 1) issues.push('Plan >= 1');
+      if (!Number.isFinite(feesAmount) || feesAmount < 0) issues.push('Invalid fees');
+      if (!Number.isFinite(amountPaid) || amountPaid < 0) issues.push('Invalid paid');
 
       return {
         lineNumber: idx + 1,
@@ -513,7 +507,7 @@ export default function Members() {
       const text = await file.text();
       setBulkText(text);
     } else {
-      setError('CSV ya TXT file chunein (ya Excel se copy-paste karein).');
+      setError('Select a CSV or TXT file.');
     }
     e.target.value = '';
   };
@@ -522,7 +516,7 @@ export default function Members() {
     e.preventDefault();
     const readyRows = bulkPreviewRows.filter((r) => r.valid);
     if (readyRows.length === 0) {
-      setBulkFeedback({ type: 'error', text: 'Kam se kam ek valid member line honi chahiye.' });
+      setBulkFeedback({ type: 'error', text: 'At least one valid row is required.' });
       return;
     }
 
@@ -543,12 +537,12 @@ export default function Members() {
       const res = await api.post('/members/bulk-add/', { members: payloadMembers });
       const created = res.data?.created_count ?? readyRows.length;
       const backendErrors = res.data?.errors || [];
-      showToast(res.data?.message || `${created} members import ho gaye!`);
+      showToast(res.data?.message || `${created} members imported.`);
 
       if (backendErrors.length > 0) {
         setBulkFeedback({
           type: 'warn',
-          text: `${created} members add hue. Kuch rows skip huin: ${backendErrors.join(' | ')}`,
+          text: `${created} added. Skipped: ${backendErrors.join(' | ')}`,
         });
       } else {
         setBulkText('');
@@ -558,7 +552,7 @@ export default function Members() {
     } catch (err) {
       setBulkFeedback({
         type: 'error',
-        text: err.response?.data?.error || 'Bulk import fail ho gaya.',
+        text: err.response?.data?.error || 'Bulk import failed.',
       });
     } finally {
       setBulkSaving(false);
@@ -569,8 +563,8 @@ export default function Members() {
     const digits = String(m.phone || '').replace(/\D/g, '').slice(-10);
     const msg =
       Number(m.pending_due) > 0
-        ? `Namaste ${m.name}, aapki ₹${m.pending_due} gym fees due hai (Expiry: ${m.expiry_date}). Kripya clear kar dein.`
-        : `Namaste ${m.name}, aapki gym membership ${m.expiry_date} tak active hai. Keep training!`;
+        ? `Hello ${m.name}, your ₹${m.pending_due} membership due is pending (Expiry: ${m.expiry_date}).`
+        : `Hello ${m.name}, your membership is active until ${m.expiry_date}.`;
     window.open(`https://wa.me/91${digits}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
@@ -581,9 +575,11 @@ export default function Members() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
-          <h2 className="text-2xl font-bold">Members ({members.length})</h2>
+          <h2 className="text-2xl font-bold">
+            {loading ? 'Members' : `Members (${members.length})`}
+          </h2>
           <p className="text-slate-400 text-sm">
-            Naye members add karein, search karein aur fees track karein
+            Add members, search, track dues, and export records
           </p>
         </div>
 
@@ -591,6 +587,7 @@ export default function Members() {
           {isOwner && (
             <>
               <button
+                type="button"
                 onClick={() => handleExport('xlsx')}
                 disabled={Boolean(exporting)}
                 className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-emerald-400 text-sm font-medium rounded-xl transition cursor-pointer"
@@ -603,6 +600,7 @@ export default function Members() {
                 Excel
               </button>
               <button
+                type="button"
                 onClick={() => handleExport('csv')}
                 disabled={Boolean(exporting)}
                 className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-sm font-medium rounded-xl transition cursor-pointer"
@@ -617,6 +615,7 @@ export default function Members() {
             </>
           )}
           <button
+            type="button"
             onClick={() => setBulkOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-xl transition cursor-pointer"
           >
@@ -624,6 +623,7 @@ export default function Members() {
             Bulk Add
           </button>
           <button
+            type="button"
             onClick={openAddModal}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold rounded-xl transition cursor-pointer"
           >
@@ -649,19 +649,19 @@ export default function Members() {
       {/* Search & Status Filters */}
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <form onSubmit={handleSearchSubmit} className="flex-1 flex gap-2">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Naam ya mobile number se search karein..."
+              placeholder="Search name or phone..."
               className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-sm font-medium cursor-pointer"
+            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-sm font-medium shrink-0 cursor-pointer"
           >
             Search
           </button>
@@ -677,6 +677,7 @@ export default function Members() {
           ].map((tab) => (
             <button
               key={tab.key}
+              type="button"
               onClick={() => setStatusFilter(tab.key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                 statusFilter === tab.key
@@ -690,121 +691,231 @@ export default function Members() {
         </div>
       </div>
 
-      {/* Members Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-slate-400 text-sm">
-            Members load ho rahe hain...
+      {/* Loading Skeleton / Empty / Mobile Cards + Desktop Table */}
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-20 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : members.length === 0 ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-slate-400">
+          <p className="mb-3 text-sm">No members found for this filter.</p>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 text-slate-950 text-sm font-semibold rounded-xl cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add First Member
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Mobile Stacked Cards */}
+          <div className="md:hidden space-y-3">
+            {members.map((m) => (
+              <div
+                key={m.id}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-white truncate">{m.name}</p>
+                    <p className="text-xs text-slate-400 truncate">
+                      {m.phone} {m.email ? `• ${m.email}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize shrink-0 ${
+                      m.status === 'active'
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : m.status === 'frozen'
+                        ? 'bg-sky-500/15 text-sky-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}
+                  >
+                    {m.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/80">
+                  <div>
+                    <p className="text-slate-500">Plan</p>
+                    <p className="text-slate-200 font-medium">{m.plan_months}M</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Due</p>
+                    <p
+                      className={
+                        Number(m.pending_due) > 0
+                          ? 'text-amber-400 font-semibold'
+                          : 'text-slate-400'
+                      }
+                    >
+                      ₹{m.pending_due}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Expiry</p>
+                    <p className="text-slate-200 font-medium">{m.expiry_date}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openPaymentHistory(m)}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-400 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <IndianRupee className="w-3.5 h-3.5" />
+                    Pay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openFreezeModal(m)}
+                    title="Freeze"
+                    className="p-2 rounded-lg bg-sky-500/15 text-sky-400 cursor-pointer"
+                  >
+                    <Snowflake className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsApp(m)}
+                    title="WhatsApp"
+                    className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(m)}
+                    title="Edit"
+                    className="p-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(m)}
+                    title="Delete"
+                    className="p-2 rounded-lg bg-red-500/10 text-red-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
-        ) : members.length === 0 ? (
-          <div className="p-10 text-center text-slate-400">
-            <p className="mb-3 text-sm">Abhi koi member nahi mila.</p>
-            <button
-              onClick={openAddModal}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 text-slate-950 text-sm font-semibold rounded-xl cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Pehla Member Add Karein
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 text-xs uppercase">
-                <tr>
-                  <th className="px-4 py-3">Member</th>
-                  <th className="px-4 py-3">Plan</th>
-                  <th className="px-4 py-3">Fees / Paid</th>
-                  <th className="px-4 py-3">Due</th>
-                  <th className="px-4 py-3">Expiry</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {members.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-800/40">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-white">{m.name}</p>
-                      <p className="text-xs text-slate-400">
-                        {m.phone} {m.email ? `• ${m.email}` : ''}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">
-                      {m.plan_months} Month{m.plan_months > 1 ? 's' : ''}
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">
-                      ₹{m.fees_amount} / <span className="text-emerald-400">₹{m.amount_paid}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {Number(m.pending_due) > 0 ? (
-                        <span className="text-amber-400 font-semibold">₹{m.pending_due}</span>
-                      ) : (
-                        <span className="text-slate-500">₹0</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-300 whitespace-nowrap">
-                      {m.expiry_date}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize ${
-                          m.status === 'active'
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : m.status === 'frozen'
-                            ? 'bg-sky-500/15 text-sky-400'
-                            : 'bg-rose-500/15 text-rose-400'
-                        }`}
-                      >
-                        {m.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => openPaymentHistory(m)}
-                          title="Payments & Partial Pay"
-                          className="p-2 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer"
-                        >
-                          <IndianRupee className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => openFreezeModal(m)}
-                          title="Freeze Membership"
-                          className="p-2 rounded-lg bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 cursor-pointer"
-                        >
-                          <Snowflake className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => openWhatsApp(m)}
-                          title="WhatsApp Reminder"
-                          className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => openEditModal(m)}
-                          title="Edit"
-                          className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(m)}
-                          title="Delete"
-                          className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Member</th>
+                    <th className="px-4 py-3">Plan</th>
+                    <th className="px-4 py-3">Fees / Paid</th>
+                    <th className="px-4 py-3">Due</th>
+                    <th className="px-4 py-3">Expiry</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {members.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-800/40">
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-white">{m.name}</p>
+                        <p className="text-xs text-slate-400">
+                          {m.phone} {m.email ? `• ${m.email}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {m.plan_months} Month{m.plan_months > 1 ? 's' : ''}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        ₹{m.fees_amount} / <span className="text-emerald-400">₹{m.amount_paid}</span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {Number(m.pending_due) > 0 ? (
+                          <span className="text-amber-400 font-semibold">₹{m.pending_due}</span>
+                        ) : (
+                          <span className="text-slate-500">₹0</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300 whitespace-nowrap">
+                        {m.expiry_date}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize ${
+                            m.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : m.status === 'frozen'
+                              ? 'bg-sky-500/15 text-sky-400'
+                              : 'bg-rose-500/15 text-rose-400'
+                          }`}
+                        >
+                          {m.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openPaymentHistory(m)}
+                            title="Payments & Partial Pay"
+                            className="p-2 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer"
+                          >
+                            <IndianRupee className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openFreezeModal(m)}
+                            title="Freeze Membership"
+                            className="p-2 rounded-lg bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 cursor-pointer"
+                          >
+                            <Snowflake className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openWhatsApp(m)}
+                            title="WhatsApp Reminder"
+                            className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(m)}
+                            title="Edit"
+                            className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(m)}
+                            title="Delete"
+                            className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
 
       {/* Membership Freeze Modal */}
       {freezeOpen && freezeMember && (
@@ -817,11 +928,12 @@ export default function Members() {
                   {freezeMember.name} — Membership Freeze
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Current Expiry: <span className="text-white">{freezeMember.expiry_date}</span> •
-                  Status: <span className="capitalize text-sky-400">{freezeMember.status}</span>
+                  Expiry: <span className="text-white">{freezeMember.expiry_date}</span> • Status:{' '}
+                  <span className="capitalize text-sky-400">{freezeMember.status}</span>
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setFreezeOpen(false)}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
@@ -834,12 +946,9 @@ export default function Members() {
                 onSubmit={handleFreezeSubmit}
                 className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-5 space-y-3"
               >
-                <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">
-                  Freeze Membership (Expiry Auto-Extend Hogi)
-                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Freeze Start Date *</label>
+                    <label className="block text-xs text-slate-400 mb-1">Start Date *</label>
                     <input
                       type="date"
                       required
@@ -847,11 +956,11 @@ export default function Members() {
                       onChange={(e) =>
                         setFreezeForm((prev) => ({ ...prev, start_date: e.target.value }))
                       }
-                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-sky-500"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Freeze End Date *</label>
+                    <label className="block text-xs text-slate-400 mb-1">End Date *</label>
                     <input
                       type="date"
                       required
@@ -859,7 +968,7 @@ export default function Members() {
                       onChange={(e) =>
                         setFreezeForm((prev) => ({ ...prev, end_date: e.target.value }))
                       }
-                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-sky-500"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                     />
                   </div>
                 </div>
@@ -872,16 +981,13 @@ export default function Members() {
                     onChange={(e) =>
                       setFreezeForm((prev) => ({ ...prev, reason: e.target.value }))
                     }
-                    placeholder="e.g. Out of station / Medical rest"
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-sky-500"
+                    placeholder="e.g. Travel or medical rest"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-400">
                   <span>
-                    Duration:{' '}
-                    <strong className="text-sky-400">
-                      {freezeDaysPreview} day{freezeDaysPreview === 1 ? '' : 's'}
-                    </strong>
+                    Duration: <strong className="text-sky-400">{freezeDaysPreview} days</strong>
                   </span>
                   <button
                     type="submit"
@@ -895,7 +1001,7 @@ export default function Members() {
               </form>
             ) : (
               <div className="mb-4 p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
-                Sirf Gym Owner hi membership freeze kar sakta hai.
+                Only the gym owner can freeze memberships.
               </div>
             )}
 
@@ -904,13 +1010,10 @@ export default function Members() {
                 Freeze History ({freezeHistory.length})
               </p>
               {freezeLoading ? (
-                <div className="py-6 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Load ho raha hai...
-                </div>
+                <div className="py-6 text-center text-slate-400 text-sm">Loading...</div>
               ) : freezeHistory.length === 0 ? (
                 <div className="p-5 text-center text-slate-500 text-sm bg-slate-950/50 rounded-xl border border-slate-800">
-                  Abhi tak koi freeze record nahi hai.
+                  No freeze records yet.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -927,7 +1030,7 @@ export default function Members() {
                       </div>
                       <p className="text-slate-300">Reason: {f.reason}</p>
                       <p className="text-slate-400 mt-0.5">
-                        Expiry Extended: {f.previous_expiry_date} →{' '}
+                        Expiry: {f.previous_expiry_date} →{' '}
                         <span className="text-emerald-400 font-medium">{f.new_expiry_date}</span>
                       </p>
                     </div>
@@ -945,10 +1048,11 @@ export default function Members() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold">{selectedMember.name} — Payment History</h3>
+                <h3 className="text-lg font-bold">{selectedMember.name} — Payments</h3>
                 <p className="text-xs text-slate-400">{selectedMember.phone}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setHistoryOpen(false)}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
@@ -957,10 +1061,7 @@ export default function Members() {
             </div>
 
             {historyLoading ? (
-              <div className="py-10 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Payment history load ho rahi hai...
-              </div>
+              <div className="py-10 text-center text-slate-400 text-sm">Loading payments...</div>
             ) : (
               <>
                 <div className="grid grid-cols-3 gap-3 mb-5">
@@ -971,7 +1072,7 @@ export default function Members() {
                     </p>
                   </div>
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
-                    <p className="text-xs text-slate-400">Total Paid</p>
+                    <p className="text-xs text-slate-400">Paid</p>
                     <p className="text-lg font-bold text-emerald-400">
                       ₹{historyData?.summary?.total_paid ?? selectedMember.amount_paid}
                     </p>
@@ -989,7 +1090,7 @@ export default function Members() {
                   className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-5"
                 >
                   <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-3">
-                    Collect Partial / Balance Payment
+                    Collect Due Payment
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <input
@@ -999,13 +1100,13 @@ export default function Members() {
                       required
                       value={partialAmount}
                       onChange={(e) => setPartialAmount(e.target.value)}
-                      placeholder="Amount (₹)"
-                      className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                      placeholder="Amount (e.g. 500)"
+                      className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                     />
                     <select
                       value={partialMode}
                       onChange={(e) => setPartialMode(e.target.value)}
-                      className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white uppercase focus:outline-none focus:border-emerald-500"
+                      className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white uppercase"
                     >
                       <option value="upi">UPI</option>
                       <option value="cash">Cash</option>
@@ -1016,7 +1117,7 @@ export default function Members() {
                       className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {collecting && <Loader2 className="w-4 h-4 animate-spin" />}
-                      Collect & Send Receipt
+                      Save Payment & Generate Invoice
                     </button>
                   </div>
                 </form>
@@ -1027,7 +1128,7 @@ export default function Members() {
                   </p>
                   {!historyData?.payments?.length ? (
                     <div className="p-6 text-center text-slate-500 text-sm bg-slate-950/50 rounded-xl border border-slate-800">
-                      Abhi koi payment record nahi hai.
+                      No payments recorded yet.
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1044,10 +1145,11 @@ export default function Members() {
                               </span>
                             </p>
                             <p className="text-xs text-slate-400">
-                              {p.invoice_number} • {p.payment_date} • By {p.collected_by}
+                              {p.invoice_number} • {p.payment_date} • {p.collected_by}
                             </p>
                           </div>
                           <button
+                            type="button"
                             onClick={() => handleDownloadReceipt(p)}
                             disabled={downloadingId === p.id}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-medium cursor-pointer"
@@ -1076,9 +1178,10 @@ export default function Members() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold">
-                {editingMember ? 'Member Edit Karein' : 'Naya Member Add Karein'}
+                {editingMember ? 'Edit Member' : 'Add New Member'}
               </h3>
               <button
+                type="button"
                 onClick={() => setModalOpen(false)}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
@@ -1096,7 +1199,7 @@ export default function Members() {
                     value={form.name}
                     onChange={(e) => handleFormChange('name', e.target.value)}
                     placeholder="e.g. Rahul Verma"
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div>
@@ -1107,21 +1210,19 @@ export default function Members() {
                     value={form.phone}
                     onChange={(e) => handleFormChange('phone', e.target.value)}
                     placeholder="10-digit mobile"
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  Email (PDF Invoice automatic bhejne ke liye)
-                </label>
+                <label className="block text-xs text-slate-400 mb-1">Email (Optional)</label>
                 <input
                   type="email"
                   value={form.email}
                   onChange={(e) => handleFormChange('email', e.target.value)}
                   placeholder="member@gmail.com"
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                 />
               </div>
 
@@ -1131,7 +1232,7 @@ export default function Members() {
                   <select
                     value={form.plan_months}
                     onChange={(e) => handleFormChange('plan_months', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   >
                     <option value={1}>1 Month</option>
                     <option value={3}>3 Months</option>
@@ -1147,7 +1248,7 @@ export default function Members() {
                     min="0"
                     value={form.fees_amount}
                     onChange={(e) => handleFormChange('fees_amount', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div>
@@ -1158,7 +1259,7 @@ export default function Members() {
                     min="0"
                     value={form.amount_paid}
                     onChange={(e) => handleFormChange('amount_paid', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
               </div>
@@ -1170,7 +1271,7 @@ export default function Members() {
                     type="date"
                     value={form.join_date}
                     onChange={(e) => handleFormChange('join_date', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div>
@@ -1179,7 +1280,7 @@ export default function Members() {
                     type="date"
                     value={form.expiry_date}
                     onChange={(e) => handleFormChange('expiry_date', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
               </div>
@@ -1212,7 +1313,7 @@ export default function Members() {
                 className="w-full py-2.5 mt-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                {editingMember ? 'Changes Save Karein' : 'Member Add & Invoice Bhejein'}
+                {editingMember ? 'Save Changes' : 'Save Member & Generate Invoice'}
               </button>
             </form>
           </div>
@@ -1225,12 +1326,13 @@ export default function Members() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-3">
               <div>
-                <h3 className="text-lg font-bold">Purane Register se Bulk Import</h3>
+                <h3 className="text-lg font-bold">Bulk Import Members</h3>
                 <p className="text-xs text-slate-400">
-                  CSV/TXT file upload karein ya har line mein 1 member likhein
+                  Upload CSV/TXT or paste one member per line
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setBulkOpen(false);
                   setBulkFeedback(null);
@@ -1284,7 +1386,7 @@ export default function Members() {
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
                 placeholder={`Amit Sharma, 9876543210, 3, 2500, 2500, amit@gmail.com\nRohit Patil, 9123456789, 1, 1000, 800`}
-                className="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+                className="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-600 font-mono"
               />
 
               {bulkPreviewRows.length > 0 && (
@@ -1301,25 +1403,6 @@ export default function Members() {
                         </span>
                       )}
                     </div>
-                  </div>
-
-                  <div className="max-h-36 overflow-y-auto divide-y divide-slate-800/80 text-xs">
-                    {bulkPreviewRows.map((row) => (
-                      <div key={row.lineNumber} className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-200 truncate">
-                          <strong className="text-slate-500">#{row.lineNumber}</strong>{' '}
-                          {row.name || '(No Name)'} • {row.phone || '(No Phone)'} • {row.plan_months}M •
-                          ₹{row.amount_paid}/₹{row.fees_amount}
-                        </span>
-                        {row.valid ? (
-                          <span className="text-emerald-400 shrink-0 font-medium">Ready</span>
-                        ) : (
-                          <span className="text-rose-400 shrink-0 font-medium">
-                            {row.issues.join(', ')}
-                          </span>
-                        )}
-                      </div>
-                    ))}
                   </div>
                 </div>
               )}
@@ -1342,8 +1425,8 @@ export default function Members() {
                 >
                   {bulkSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                   {validBulkCount > 0
-                    ? `${validBulkCount} Valid Members Import Karein`
-                    : 'Saare Members Import Karein'}
+                    ? `Import ${validBulkCount} Valid Members`
+                    : 'Import Members'}
                 </button>
               </div>
             </form>
