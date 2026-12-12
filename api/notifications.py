@@ -1,14 +1,14 @@
+import base64
+import os
 import threading
 import requests
-import os
-import base64
 from datetime import timedelta
 from fpdf import FPDF
 from django.conf import settings
-from django.core.mail import EmailMultiAlternatives, get_connection
+from django.core.mail import EmailMessage, EmailMultiAlternatives, get_connection
 from django.db import transaction
-from django.utils import timezone
 from django.db.models import Q
+from django.utils import timezone
 
 
 def format_indian_phone(phone):
@@ -146,15 +146,19 @@ def send_whatsapp_api(phone, text_message, gym=None):
 
 
 def send_html_email(to_email, subject, plain_text, html_content, pdf_attachment=None, gym=None):
-    """Agar Google Webhook set hai toh HTTPS se fast bhejta hai, warna SMTP use karta hai."""
+    """Agar Google Webhook set hai toh HTTPS se bhejta hai, warna SMTP use karta hai."""
     if not to_email:
         return False
 
     using_own = bool(gym and gym.smtp_email and gym.smtp_app_password)
-    from_name = gym.gym_name if gym else "GymMate Billing"
+    from_name = (getattr(gym, 'gym_name', '') or "GymMate").strip()
+    owner_reply_email = (
+        getattr(gym, 'smtp_email', '')
+        or getattr(gym, 'email', '')
+        or ''
+    ).strip()
     webhook_url = os.environ.get('GOOGLE_MAIL_WEBHOOK_URL', '').strip()
 
-    # 1. Fast HTTPS delivery via Google Apps Script (Render par kabhi block nahi hota)
     if webhook_url:
         try:
             payload = {
@@ -164,7 +168,7 @@ def send_html_email(to_email, subject, plain_text, html_content, pdf_attachment=
                 "body": plain_text,
                 "htmlBody": html_content,
                 "fromName": from_name,
-                "replyTo": gym.email if (gym and gym.email) else "",
+                "replyTo": owner_reply_email,
             }
             if pdf_attachment:
                 filename, pdf_bytes = pdf_attachment
@@ -181,19 +185,18 @@ def send_html_email(to_email, subject, plain_text, html_content, pdf_attachment=
             print(f"[Google Webhook Error]: {e}")
             return False
 
-    # 2. Fallback: Gmail SMTP
     if using_own:
         sender = gym.smtp_email.strip()
         password = gym.smtp_app_password.replace(' ', '')
     else:
-        sender = getattr(settings, 'EMAIL_HOST_USER', '')
+        sender = getattr(settings, 'EMAIL_HOST_USER', '') or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
         password = getattr(settings, 'EMAIL_HOST_PASSWORD', '').replace(' ', '')
 
     if not sender or not password:
         print(f"[Email Skipped - Gmail not configured for {gym.gym_name if gym else 'System'}] To: {to_email}")
         return False
 
-    reply_to_list = [gym.email] if (gym and gym.email) else None
+    reply_to_list = [owner_reply_email] if owner_reply_email else None
 
     try:
         connection = get_connection(
@@ -220,11 +223,70 @@ def send_html_email(to_email, subject, plain_text, html_content, pdf_attachment=
             msg.attach(filename, pdf_bytes, "application/pdf")
 
         msg.send(fail_silently=False)
-        source_tag = "Own Gym Gmail" if using_own else "Platform Fallback Gmail"
-        print(f"[Email Sent via {source_tag}] From: {sender} -> To: {to_email}")
+        source_tag = "Own Gym Gmail" if using_own else "Platform Fallback with Gym Name & Reply-To"
+        print(f"[Email Sent via {source_tag}] From: {from_name} <{sender}> -> To: {to_email}")
         return True
     except Exception as e:
         print(f"[Email Error]: {e}")
+        return False
+
+
+def send_gym_email(gym, subject, body, to_emails, pdf_bytes=None, pdf_filename=None):
+    recipients = [str(e).strip() for e in (to_emails or []) if str(e).strip()]
+    if not recipients:
+        return False
+
+    gym_name = (getattr(gym, 'gym_name', '') or 'GymMate').strip()
+    owner_email = (
+        getattr(gym, 'smtp_email', '')
+        or getattr(gym, 'email', '')
+        or ''
+    ).strip()
+    app_password = (
+        getattr(gym, 'smtp_password', '')
+        or getattr(gym, 'smtp_app_password', '')
+        or ''
+    ).replace(' ', '').strip()
+
+    try:
+        if owner_email and app_password:
+            connection = get_connection(
+                backend='django.core.mail.backends.smtp.EmailBackend',
+                host='smtp.gmail.com',
+                port=587,
+                username=owner_email,
+                password=app_password,
+                use_tls=True,
+                fail_silently=False,
+            )
+            from_header = f"{gym_name} <{owner_email}>"
+            reply_to = [owner_email]
+        else:
+            connection = None
+            server_email = (
+                getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+                or getattr(settings, 'EMAIL_HOST_USER', '')
+                or 'noreply@gymmate.in'
+            )
+            from_header = f"{gym_name} <{server_email}>"
+            reply_to = [owner_email] if owner_email else []
+
+        msg = EmailMessage(
+            subject=subject,
+            body=body,
+            from_email=from_header,
+            to=recipients,
+            reply_to=reply_to,
+            connection=connection,
+        )
+
+        if pdf_bytes and pdf_filename:
+            msg.attach(pdf_filename, pdf_bytes, 'application/pdf')
+
+        msg.send(fail_silently=False)
+        return True
+    except Exception as e:
+        print(f"[send_gym_email Error]: {e}")
         return False
 
 
@@ -241,10 +303,8 @@ def _deliver_invoice_task(payment_id):
     valid_till = member.expiry_date.strftime('%d-%b-%Y')
     pending_due = float(member.pending_due)
 
-    # 1. PDF Invoice Generate karein
     pdf_bytes = generate_invoice_pdf(payment)
 
-    # 2. Automatic Email + PDF Attachment
     subject = f"Fee Invoice ({inv_no}) - {gym.gym_name}"
     plain_text = (
         f"Namaste {member.name},\n"
@@ -271,7 +331,6 @@ def _deliver_invoice_task(payment_id):
             gym=gym
         )
 
-    # 3. Automatic WhatsApp Invoice Message
     wa_msg = (
         f"*{gym.gym_name}* - Fee Invoice ({inv_no})\n\n"
         f"Namaste *{member.name}*,\n"
