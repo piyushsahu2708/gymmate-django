@@ -1,7 +1,6 @@
 import api from '../api';
 
 const BRANDING_STORAGE_KEY = 'gymmate_active_branding';
-let activeManifestBlobUrl = null;
 
 export function slugifyGymName(name = '') {
   return String(name || '')
@@ -80,45 +79,6 @@ function setMetaTag(name, content) {
   meta.setAttribute('content', content);
 }
 
-function attachInstallableManifest({ appName, shortName, icon192, icon512 }) {
-  if (typeof document === 'undefined' || typeof window === 'undefined') return;
-
-  const icons = [];
-  if (icon192) {
-    icons.push({ src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' });
-  }
-  if (icon512) {
-    icons.push({ src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' });
-  }
-
-  const manifestObj = {
-    name: appName || 'GymMate',
-    short_name: (shortName || appName || 'GymMate').slice(0, 24),
-    start_url: '/',
-    scope: '/',
-    display: 'standalone',
-    orientation: 'portrait',
-    background_color: '#020617',
-    theme_color: '#10b981',
-    icons,
-  };
-
-  try {
-    const blob = new Blob([JSON.stringify(manifestObj)], {
-      type: 'application/manifest+json',
-    });
-    const nextUrl = URL.createObjectURL(blob);
-    setHeadLink('manifest', nextUrl);
-    if (activeManifestBlobUrl) {
-      const prevUrl = activeManifestBlobUrl;
-      setTimeout(() => URL.revokeObjectURL(prevUrl), 2000);
-    }
-    activeManifestBlobUrl = nextUrl;
-  } catch {
-    // ignore
-  }
-}
-
 export function applyGymBranding(gymData = {}) {
   if (typeof document === 'undefined') return;
 
@@ -162,31 +122,27 @@ export function applyGymBranding(gymData = {}) {
   setMetaTag('apple-mobile-web-app-title', gymName);
   setMetaTag('application-name', gymName);
 
+  setHeadLink('manifest', '/manifest.json');
+
   const rawBase = (api.defaults?.baseURL || '').replace(/\/+$/, '');
   const apiBase = rawBase ? (rawBase.endsWith('/api') ? rawBase : `${rawBase}/api`) : '';
 
   const icon180 =
     gymId && apiBase
       ? `${apiBase}/pwa/${gymId}/icon/180.png?v=${version}`
-      : logoUrl || '/vite.svg';
+      : logoUrl || '/icon-192.png';
   const icon192 =
     gymId && apiBase
       ? `${apiBase}/pwa/${gymId}/icon/192.png?v=${version}`
-      : logoUrl || '/vite.svg';
+      : logoUrl || '/icon-192.png';
   const icon512 =
     gymId && apiBase
       ? `${apiBase}/pwa/${gymId}/icon/512.png?v=${version}`
-      : logoUrl || '/vite.svg';
+      : logoUrl || '/icon-512.png';
 
   setHeadLink('apple-touch-icon', icon180, { sizes: '180x180' });
   setHeadLink('icon', icon192, { type: 'image/png', sizes: '192x192' });
-
-  attachInstallableManifest({
-    appName: gymName,
-    shortName: gymName,
-    icon192,
-    icon512,
-  });
+  setHeadLink('shortcut icon', icon512, { type: 'image/png', sizes: '512x512' });
 }
 
 export async function loadTenantBrandingFromUrl() {
