@@ -1,6 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Dumbbell, Menu } from 'lucide-react';
+import api from '../api';
 import { getStoredBranding } from '../utils/branding';
+
+function normalizeLogoSrc(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (
+    val.startsWith('http://') ||
+    val.startsWith('https://') ||
+    val.startsWith('data:') ||
+    val.startsWith('blob:')
+  ) {
+    return val;
+  }
+
+  const apiBase = String(api?.defaults?.baseURL || '').trim().replace(/\/+$/, '');
+  const originBase = apiBase.replace(/\/api$/i, '');
+  const cleanPath = val.startsWith('/') ? val : `/${val}`;
+
+  if (cleanPath.startsWith('/api/')) {
+    return originBase ? `${originBase}${cleanPath}` : cleanPath;
+  }
+  return originBase ? `${originBase}${cleanPath}` : apiBase ? `${apiBase}${cleanPath}` : cleanPath;
+}
 
 export function TopBrandHeader({
   onOpenSidebar,
@@ -13,8 +36,17 @@ export function TopBrandHeader({
   const [imgFailed, setImgFailed] = useState(false);
   const stored = getStoredBranding() || {};
 
-  const displayGymName = String(gymName || stored.gym_name || 'GymMate').trim() || 'GymMate';
-  const displayLogo = String(logoUrl || stored.logo_url || '').trim();
+  const displayGymName =
+    String(gymName || stored.gym_name || stored.name || 'GymMate').trim() || 'GymMate';
+
+  const rawLogo =
+    logoUrl ||
+    stored.logo_url ||
+    stored.logo ||
+    stored.gym_logo ||
+    '';
+
+  const displayLogo = useMemo(() => normalizeLogoSrc(rawLogo), [rawLogo]);
   const showLogoImage = Boolean(displayLogo) && !imgFailed;
 
   useEffect(() => {
@@ -24,7 +56,9 @@ export function TopBrandHeader({
   return (
     <header
       className={`${
-        sticky ? 'sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800/80' : 'bg-transparent'
+        sticky
+          ? 'sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800/80'
+          : 'bg-transparent'
       } flex items-center justify-between px-4 py-3 text-white`}
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -42,6 +76,7 @@ export function TopBrandHeader({
         <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
           {showLogoImage ? (
             <img
+              key={displayLogo}
               src={displayLogo}
               alt={displayGymName}
               onError={() => setImgFailed(true)}

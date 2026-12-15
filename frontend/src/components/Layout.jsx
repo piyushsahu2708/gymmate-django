@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -31,7 +31,7 @@ export default function Layout({ title, children }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [branding, setBranding] = useState(() => getStoredBranding());
+  const [branding, setBranding] = useState(() => getStoredBranding() || {});
 
   let user = null;
   try {
@@ -40,13 +40,7 @@ export default function Layout({ title, children }) {
     user = null;
   }
 
-  useEffect(() => {
-    if (title) {
-      document.title = branding?.gym_name ? `${title} — ${branding.gym_name}` : `${title} — GymMate`;
-    }
-  }, [title, branding]);
-
-  useEffect(() => {
+  const syncBrandingFromServer = useCallback(() => {
     let active = true;
     api
       .get('/gym/profile/')
@@ -55,18 +49,50 @@ export default function Layout({ title, children }) {
         const gym = res.data?.gym;
         if (gym) {
           applyGymBranding(gym);
-          setBranding({
+          const resolvedLogo = resolveLogoUrl(gym) || gym.logo_url || gym.logo || '';
+          const nextBranding = {
+            ...(getStoredBranding() || {}),
             gym_id: gym.id,
             gym_name: gym.gym_name,
-            logo_url: resolveLogoUrl(gym),
-          });
+            logo_url: resolvedLogo,
+            logo: resolvedLogo,
+          };
+          setBranding(nextBranding);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!active) return;
+        setBranding(getStoredBranding() || {});
+      });
+
     return () => {
       active = false;
     };
-  }, [location.pathname]);
+  }, []);
+
+  useEffect(() => {
+    if (title) {
+      document.title = branding?.gym_name ? `${title} — ${branding.gym_name}` : `${title} — GymMate`;
+    }
+  }, [title, branding]);
+
+  useEffect(() => {
+    const cleanup = syncBrandingFromServer();
+
+    const handleStorageOrBrandingChange = () => {
+      setBranding(getStoredBranding() || {});
+      syncBrandingFromServer();
+    };
+
+    window.addEventListener('storage', handleStorageOrBrandingChange);
+    window.addEventListener('gymmate:branding-updated', handleStorageOrBrandingChange);
+
+    return () => {
+      if (typeof cleanup === 'function') cleanup();
+      window.removeEventListener('storage', handleStorageOrBrandingChange);
+      window.removeEventListener('gymmate:branding-updated', handleStorageOrBrandingChange);
+    };
+  }, [location.pathname, syncBrandingFromServer]);
 
   const handleLogout = () => {
     localStorage.removeItem('access_token');
@@ -77,7 +103,14 @@ export default function Layout({ title, children }) {
   };
 
   const gymName = branding?.gym_name || user?.gym_name || 'GymMate';
-  const logoSrc = resolveLogoUrl(branding) || resolveLogoUrl(user) || '';
+  const logoSrc =
+    resolveLogoUrl(branding) ||
+    branding?.logo_url ||
+    branding?.logo ||
+    resolveLogoUrl(user) ||
+    user?.logo_url ||
+    user?.logo ||
+    '';
 
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-950 text-white flex flex-col lg:flex-row">
