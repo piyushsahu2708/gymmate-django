@@ -13,6 +13,8 @@ import {
 import api from '../api';
 import Layout from '../components/Layout';
 
+const formatINR = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
+
 export default function Payments() {
   const [payments, setPayments] = useState([]);
   const [members, setMembers] = useState([]);
@@ -52,8 +54,8 @@ export default function Payments() {
         api.get('/payments/'),
         api.get('/members/'),
       ]);
-      setPayments(payRes.data || []);
-      setMembers(memRes.data || []);
+      setPayments(Array.isArray(payRes.data) ? payRes.data : payRes.data?.results || []);
+      setMembers(Array.isArray(memRes.data) ? memRes.data : memRes.data?.results || []);
     } catch (err) {
       setError(err.response?.data?.error || 'Payments load nahi ho paye.');
     } finally {
@@ -65,7 +67,6 @@ export default function Payments() {
     fetchData();
   }, []);
 
-  // Member ID -> Member object map (agar serializer mein member_name na ho toh fallback)
   const memberMap = {};
   members.forEach((m) => {
     memberMap[m.id] = m;
@@ -204,7 +205,7 @@ export default function Payments() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch (err) {
+    } catch {
       setError('PDF Invoice download nahi ho paya. Dobara try karein.');
     } finally {
       setDownloadingId(null);
@@ -250,20 +251,21 @@ export default function Payments() {
   return (
     <Layout title="Payments & Invoices">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h2 className="text-2xl font-bold">Payments & Invoices</h2>
-          <p className="text-slate-400 text-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Payments & Invoices</h2>
+          <p className="text-slate-400 text-xs sm:text-sm mt-0.5">
             Fees collect karein, plans renew karein aur PDF invoices download karein
           </p>
         </div>
 
         <button
+          type="button"
           onClick={openCollectModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold rounded-xl transition cursor-pointer"
+          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold rounded-xl transition shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Collect Fees / Renew
+          <span>Collect Fees / Renew</span>
         </button>
       </div>
 
@@ -271,148 +273,210 @@ export default function Payments() {
       {toast && (
         <div className="mb-4 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          {toast}
+          <span>{toast}</span>
         </div>
       )}
       {error && (
-        <div className="mb-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-sm">
+        <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm">
           {error}
         </div>
       )}
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs mb-1">
-            <span>Total Collected</span>
-            <IndianRupee className="w-4 h-4 text-emerald-400" />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5 tabular-nums">
+        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-4">
+          <div className="flex items-center justify-between text-slate-400 text-xs mb-1.5">
+            <span className="font-medium">Total Collected</span>
+            <span className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+              <IndianRupee className="w-4 h-4 text-emerald-400" />
+            </span>
           </div>
-          <p className="text-2xl font-bold text-white">
-            ₹{totalCollected.toLocaleString('en-IN')}
-          </p>
+          <p className="text-2xl font-bold text-white">{formatINR(totalCollected)}</p>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <p className="text-slate-400 text-xs mb-1">UPI Collection</p>
-          <p className="text-2xl font-bold text-sky-400">
-            ₹{upiTotal.toLocaleString('en-IN')}
-          </p>
+        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-4">
+          <p className="text-slate-400 text-xs font-medium mb-1.5">UPI Collection</p>
+          <p className="text-2xl font-bold text-sky-400">{formatINR(upiTotal)}</p>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <p className="text-slate-400 text-xs mb-1">Cash Collection</p>
-          <p className="text-2xl font-bold text-amber-400">
-            ₹{cashTotal.toLocaleString('en-IN')}
-          </p>
+        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-4">
+          <p className="text-slate-400 text-xs font-medium mb-1.5">Cash Collection</p>
+          <p className="text-2xl font-bold text-amber-400">{formatINR(cashTotal)}</p>
         </div>
       </div>
 
       {/* Search Bar */}
       <div className="relative mb-5">
-        <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+        <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Member naam, phone ya invoice number search karein..."
-          className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+          className="w-full min-h-[42px] pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
         />
       </div>
 
-      {/* Payments Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-slate-400 text-sm">
-            Payments load ho rahe hain...
-          </div>
-        ) : filteredPayments.length === 0 ? (
-          <div className="p-10 text-center text-slate-400 text-sm">
-            Abhi koi payment record nahi mila.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 text-xs uppercase">
-                <tr>
-                  <th className="px-4 py-3">Invoice</th>
-                  <th className="px-4 py-3">Member</th>
-                  <th className="px-4 py-3">Amount</th>
-                  <th className="px-4 py-3">Mode</th>
-                  <th className="px-4 py-3">Date & Time</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {filteredPayments.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-800/40">
-                    <td className="px-4 py-3 font-mono text-xs text-emerald-400 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <FileText className="w-3.5 h-3.5" />
-                        {p.invoice_number || `INV-${p.id}`}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-white">{getMemberName(p)}</p>
-                      {getMemberPhone(p) && (
-                        <p className="text-xs text-slate-400">{getMemberPhone(p)}</p>
+      {/* Payments Mobile Cards & Desktop Table */}
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-20 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : filteredPayments.length === 0 ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-slate-400 text-sm">
+          Abhi koi payment record nahi mila.
+        </div>
+      ) : (
+        <>
+          {/* Mobile Stacked Cards */}
+          <div className="md:hidden space-y-3 tabular-nums">
+            {filteredPayments.map((p) => (
+              <div
+                key={p.id}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-white truncate">{getMemberName(p)}</p>
+                    <p className="text-xs text-slate-400 font-mono truncate mt-0.5">
+                      {p.invoice_number || `INV-${p.id}`} • {formatDate(p.payment_date)}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium uppercase shrink-0 ${
+                      p.payment_mode === 'upi'
+                        ? 'bg-sky-500/15 text-sky-300'
+                        : 'bg-amber-500/15 text-amber-300'
+                    }`}
+                  >
+                    {p.payment_mode}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
+                  <p className="text-lg font-bold text-white">{formatINR(p.amount)}</p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadInvoice(p)}
+                      disabled={downloadingId === p.id}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      {downloadingId === p.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
                       )}
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-white">
-                      ₹{Number(p.amount || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium uppercase ${
-                          p.payment_mode === 'upi'
-                            ? 'bg-sky-500/15 text-sky-400'
-                            : 'bg-amber-500/15 text-amber-400'
-                        }`}
-                      >
-                        {p.payment_mode}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
-                      {formatDate(p.payment_date)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => handleDownloadInvoice(p)}
-                          disabled={downloadingId === p.id}
-                          title="Download PDF Invoice"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-xs font-medium cursor-pointer disabled:opacity-60"
-                        >
-                          {downloadingId === p.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" />
-                          )}
-                          PDF
-                        </button>
-                        <button
-                          onClick={() => openEditModal(p)}
-                          title="Edit Payment"
-                          className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(p)}
+                      aria-label="Edit payment"
+                      className="w-9 h-9 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-      </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Invoice</th>
+                    <th className="px-4 py-3">Member</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Mode</th>
+                    <th className="px-4 py-3">Date & Time</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 tabular-nums">
+                  {filteredPayments.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-800/40">
+                      <td className="px-4 py-3 font-mono text-xs text-emerald-400 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5" />
+                          {p.invoice_number || `INV-${p.id}`}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-white">{getMemberName(p)}</p>
+                        {getMemberPhone(p) && (
+                          <p className="text-xs text-slate-400">{getMemberPhone(p)}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-white">
+                        {formatINR(p.amount)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-medium uppercase ${
+                            p.payment_mode === 'upi'
+                              ? 'bg-sky-500/15 text-sky-300'
+                              : 'bg-amber-500/15 text-amber-300'
+                          }`}
+                        >
+                          {p.payment_mode}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
+                        {formatDate(p.payment_date)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadInvoice(p)}
+                            disabled={downloadingId === p.id}
+                            title="Download PDF Invoice"
+                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-medium cursor-pointer disabled:opacity-60"
+                          >
+                            {downloadingId === p.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
+                            )}
+                            PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(p)}
+                            title="Edit Payment"
+                            className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Collect Due / Renew Modal */}
       {collectOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold">Fees Collect / Plan Renew</h3>
               <button
+                type="button"
                 onClick={() => setCollectOpen(false)}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
@@ -425,7 +489,7 @@ export default function Payments() {
               <button
                 type="button"
                 onClick={() => handleTypeSwitch('due')}
-                className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                className={`min-h-[38px] py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   paymentType === 'due'
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
@@ -436,7 +500,7 @@ export default function Payments() {
               <button
                 type="button"
                 onClick={() => handleTypeSwitch('renew')}
-                className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                className={`min-h-[38px] py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   paymentType === 'renew'
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
@@ -453,12 +517,12 @@ export default function Payments() {
                   required
                   value={collectForm.member_id}
                   onChange={(e) => handleMemberSelect(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
                 >
                   <option value="">-- Member chunein --</option>
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.name} ({m.phone}) — Due: ₹{m.pending_due} | {m.status}
+                      {m.name} ({m.phone}) — Due: {formatINR(m.pending_due)} | {m.status}
                     </option>
                   ))}
                 </select>
@@ -473,7 +537,7 @@ export default function Payments() {
                       onChange={(e) =>
                         setCollectForm({ ...collectForm, renew_months: e.target.value })
                       }
-                      className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
                     >
                       <option value={1}>1 Month</option>
                       <option value={3}>3 Months</option>
@@ -492,7 +556,7 @@ export default function Payments() {
                         setCollectForm({ ...collectForm, plan_fees: e.target.value })
                       }
                       placeholder="1000"
-                      className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -511,7 +575,7 @@ export default function Payments() {
                     setCollectForm({ ...collectForm, amount: e.target.value })
                   }
                   placeholder="e.g. 500"
-                  className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -525,7 +589,7 @@ export default function Payments() {
                       onClick={() =>
                         setCollectForm({ ...collectForm, payment_mode: mode })
                       }
-                      className={`flex-1 py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
+                      className={`flex-1 min-h-[42px] py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
                         collectForm.payment_mode === mode
                           ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
                           : 'bg-slate-950 border-slate-700 text-slate-400'
@@ -540,7 +604,7 @@ export default function Payments() {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full py-2.5 mt-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 mt-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 Payment Save & Invoice Bhejein
@@ -557,6 +621,7 @@ export default function Payments() {
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-bold">Payment Edit Karein</h3>
               <button
+                type="button"
                 onClick={() => setEditPayment(null)}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
@@ -576,7 +641,7 @@ export default function Payments() {
                   min="0"
                   value={editForm.amount}
                   onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
-                  className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -588,7 +653,7 @@ export default function Payments() {
                       key={mode}
                       type="button"
                       onClick={() => setEditForm({ ...editForm, payment_mode: mode })}
-                      className={`flex-1 py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
+                      className={`flex-1 min-h-[42px] py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
                         editForm.payment_mode === mode
                           ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
                           : 'bg-slate-950 border-slate-700 text-slate-400'
@@ -603,7 +668,7 @@ export default function Payments() {
               <button
                 type="submit"
                 disabled={editSaving}
-                className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
               >
                 {editSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                 Update Save Karein
