@@ -27,6 +27,13 @@ const NAV_ITEMS = [
   { to: '/settings', label: 'Settings & Branding', icon: Settings },
 ];
 
+function withCacheBust(url) {
+  const clean = String(url || '').trim();
+  if (!clean || clean.startsWith('data:') || clean.startsWith('blob:')) return clean;
+  const sep = clean.includes('?') ? '&' : '?';
+  return `${clean}${sep}t=${Date.now()}`;
+}
+
 export default function Layout({ title, children }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -40,7 +47,7 @@ export default function Layout({ title, children }) {
     user = null;
   }
 
-  const syncBrandingFromServer = useCallback(() => {
+  const syncBrandingFromServer = useCallback((bustCache = false) => {
     let active = true;
     api
       .get('/gym/profile/')
@@ -49,15 +56,15 @@ export default function Layout({ title, children }) {
         const gym = res.data?.gym;
         if (gym) {
           applyGymBranding(gym);
-          const resolvedLogo = resolveLogoUrl(gym) || gym.logo_url || gym.logo || '';
-          const nextBranding = {
+          const baseLogo = resolveLogoUrl(gym) || gym.logo_url || gym.logo || '';
+          const finalLogo = bustCache && baseLogo ? withCacheBust(baseLogo) : baseLogo;
+          setBranding({
             ...(getStoredBranding() || {}),
             gym_id: gym.id,
             gym_name: gym.gym_name,
-            logo_url: resolvedLogo,
-            logo: resolvedLogo,
-          };
-          setBranding(nextBranding);
+            logo_url: finalLogo,
+            logo: finalLogo,
+          });
         }
       })
       .catch(() => {
@@ -77,11 +84,16 @@ export default function Layout({ title, children }) {
   }, [title, branding]);
 
   useEffect(() => {
-    const cleanup = syncBrandingFromServer();
+    const cleanup = syncBrandingFromServer(false);
 
     const handleStorageOrBrandingChange = () => {
-      setBranding(getStoredBranding() || {});
-      syncBrandingFromServer();
+      const latest = getStoredBranding() || {};
+      const latestLogo = latest.logo_url || latest.logo || '';
+      setBranding({
+        ...latest,
+        logo_url: latestLogo ? withCacheBust(latestLogo) : '',
+      });
+      syncBrandingFromServer(true);
     };
 
     window.addEventListener('storage', handleStorageOrBrandingChange);
@@ -102,7 +114,7 @@ export default function Layout({ title, children }) {
     navigate('/login');
   };
 
-  const gymName = branding?.gym_name || user?.gym_name || 'GymMate';
+  const gymName = branding?.gym_name || user?.gym_name || user?.gym?.gym_name || 'GymMate';
   const logoSrc =
     resolveLogoUrl(branding) ||
     branding?.logo_url ||
@@ -110,6 +122,8 @@ export default function Layout({ title, children }) {
     resolveLogoUrl(user) ||
     user?.logo_url ||
     user?.logo ||
+    user?.gym?.logo_url ||
+    user?.gym?.logo ||
     '';
 
   return (

@@ -3,6 +3,18 @@ import { Dumbbell, Menu } from 'lucide-react';
 import api from '../api';
 import { getStoredBranding } from '../utils/branding';
 
+function extractRawLogo(source) {
+  if (!source || typeof source !== 'object') return '';
+  return (
+    source.logo_url ||
+    source.logo ||
+    source.gym_logo ||
+    source.gym?.logo_url ||
+    source.gym?.logo ||
+    ''
+  );
+}
+
 function normalizeLogoSrc(rawUrl) {
   const val = String(rawUrl || '').trim();
   if (!val) return '';
@@ -19,10 +31,9 @@ function normalizeLogoSrc(rawUrl) {
   const originBase = apiBase.replace(/\/api$/i, '');
   const cleanPath = val.startsWith('/') ? val : `/${val}`;
 
-  if (cleanPath.startsWith('/api/')) {
-    return originBase ? `${originBase}${cleanPath}` : cleanPath;
-  }
-  return originBase ? `${originBase}${cleanPath}` : apiBase ? `${apiBase}${cleanPath}` : cleanPath;
+  if (originBase) return `${originBase}${cleanPath}`;
+  if (apiBase) return `${apiBase}${cleanPath}`;
+  return cleanPath;
 }
 
 export function TopBrandHeader({
@@ -36,14 +47,28 @@ export function TopBrandHeader({
   const [imgFailed, setImgFailed] = useState(false);
   const stored = getStoredBranding() || {};
 
+  let storedUser = null;
+  try {
+    storedUser = JSON.parse(localStorage.getItem('user') || 'null');
+  } catch {
+    storedUser = null;
+  }
+
   const displayGymName =
-    String(gymName || stored.gym_name || stored.name || 'GymMate').trim() || 'GymMate';
+    String(
+      gymName ||
+        stored.gym_name ||
+        stored.name ||
+        stored.gym?.gym_name ||
+        storedUser?.gym_name ||
+        storedUser?.gym?.gym_name ||
+        'GymMate'
+    ).trim() || 'GymMate';
 
   const rawLogo =
     logoUrl ||
-    stored.logo_url ||
-    stored.logo ||
-    stored.gym_logo ||
+    extractRawLogo(stored) ||
+    extractRawLogo(storedUser) ||
     '';
 
   const displayLogo = useMemo(() => normalizeLogoSrc(rawLogo), [rawLogo]);
