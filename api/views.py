@@ -87,8 +87,12 @@ def get_tokens_for_profile(profile):
     }
 
 
-def sync_member_statuses(gym):
+def sync_member_statuses(gym, force=False):
     today = timezone.localdate()
+    cache_key = f"gym_status_synced:{gym.id}:{today.isoformat()}"
+    if not force and cache.get(cache_key):
+        return
+
     frozen_member_ids = list(
         MembershipFreeze.objects.filter(
             gym=gym,
@@ -107,6 +111,7 @@ def sync_member_statuses(gym):
     ).update(status='expired')
 
     Member.objects.filter(gym=gym, is_deleted=False, status='active', expiry_date__lt=today).update(status='expired')
+    cache.set(cache_key, True, timeout=86400)
 
 
 def parse_decimal(value, default=None):
@@ -481,9 +486,9 @@ def dashboard_summary(request):
     expiring_soon_qs = all_members.filter(
         expiry_date__gte=today,
         expiry_date__lte=next_3_days,
-    ).order_by('expiry_date')
+    ).order_by('expiry_date')[:25]
 
-    due_members_qs = filter_due_members(all_members)
+    due_members_qs = filter_due_members(all_members)[:25]
 
     return Response({
         'gym_id': gym.id,
@@ -492,7 +497,7 @@ def dashboard_summary(request):
         'total_active_members': total_active_members,
         'monthly_revenue': monthly_revenue,
         'pending_dues': float(due_agg),
-        'expiring_soon_count': expiring_soon_qs.count(),
+        'expiring_soon_count': len(expiring_soon_qs),
         'expiring_soon': MemberSerializer(expiring_soon_qs, many=True).data,
         'due_list_count': len(due_members_qs),
         'due_list': MemberSerializer(due_members_qs, many=True).data,
@@ -657,6 +662,7 @@ def member_detail(request, pk):
             serializer = MemberSerializer(member, data=request.data, partial=True)
             if serializer.is_valid():
                 updated_member = serializer.save()
+                sync_member_statuses(gym, force=True)
                 ActivityLog.objects.create(
                     gym=gym,
                     action_type='EDIT_MEMBER',
@@ -745,6 +751,7 @@ def payments_list_collect(request):
             member.amount_paid += amount_dec
 
         member.save()
+        sync_member_statuses(gym, force=True)
 
         payment = Payment.objects.create(
             gym=gym,
@@ -1263,6 +1270,7 @@ def member_freeze_view(request, pk):
             new_expiry_date=new_expiry,
             created_by=request.user,
         )
+        sync_member_statuses(gym, force=True)
 
         ActivityLog.objects.create(
             gym=gym,
