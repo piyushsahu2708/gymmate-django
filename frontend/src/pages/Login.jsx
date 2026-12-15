@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { applyGymBranding } from '../utils/branding';
+import { DumbbellBurstTransition } from '../components/DumbbellBurstTransition';
 
 function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
   const [step, setStep] = useState('email');
@@ -82,7 +83,7 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
           <button
             type="button"
             onClick={handleClose}
-            className="text-sm text-slate-400 hover:text-white"
+            className="text-sm text-slate-400 hover:text-white cursor-pointer"
           >
             Close
           </button>
@@ -109,13 +110,13 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="owner@gmail.com"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60"
+              className="w-full min-h-[42px] rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60 cursor-pointer"
             >
               {loading ? 'Sending OTP...' : 'Send OTP'}
             </button>
@@ -131,7 +132,7 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 placeholder="123456"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
             <div>
@@ -142,7 +143,7 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Naya password"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
             <div>
@@ -153,14 +154,14 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Password dubara dalein"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
             <div className="flex items-center justify-between pt-1 text-xs">
               <button
                 type="button"
                 onClick={() => setStep('email')}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-white cursor-pointer"
               >
                 Change Email
               </button>
@@ -168,7 +169,7 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
                 type="button"
                 onClick={handleSendOtp}
                 disabled={loading}
-                className="text-emerald-400 hover:underline disabled:opacity-60"
+                className="text-emerald-400 hover:underline disabled:opacity-60 cursor-pointer"
               >
                 Resend OTP
               </button>
@@ -176,7 +177,7 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60"
+              className="w-full min-h-[42px] rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60 cursor-pointer"
             >
               {loading ? 'Updating...' : 'Reset Password'}
             </button>
@@ -258,7 +259,7 @@ function CreateAccountModal({ isOpen, onClose, onSuccess }) {
           <button
             type="button"
             onClick={onClose}
-            className="text-sm text-slate-400 hover:text-white"
+            className="text-sm text-slate-400 hover:text-white cursor-pointer"
           >
             Close
           </button>
@@ -279,7 +280,7 @@ function CreateAccountModal({ isOpen, onClose, onSuccess }) {
               value={gymName}
               onChange={(e) => setGymName(e.target.value)}
               placeholder="Iron Fitness Club"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -291,7 +292,7 @@ function CreateAccountModal({ isOpen, onClose, onSuccess }) {
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
               placeholder="Aapka naam"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -303,7 +304,7 @@ function CreateAccountModal({ isOpen, onClose, onSuccess }) {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="10-digit mobile number"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -315,7 +316,7 @@ function CreateAccountModal({ isOpen, onClose, onSuccess }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="owner@gmail.com"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -328,14 +329,14 @@ function CreateAccountModal({ isOpen, onClose, onSuccess }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Kam se kam 6 characters"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="mt-2 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+            className="mt-2 w-full min-h-[44px] rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60 cursor-pointer"
           >
             {loading ? 'Creating Account...' : 'Create Account'}
           </button>
@@ -353,10 +354,15 @@ export default function Login() {
   const [error, setError] = useState('');
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showSignupModal, setShowSignupModal] = useState(false);
+  const [showBurst, setShowBurst] = useState(false);
 
   useEffect(() => {
     api.get('/health/').catch(() => {});
   }, []);
+
+  const handleBurstComplete = useCallback(() => {
+    navigate('/dashboard', { replace: true });
+  }, [navigate]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -384,7 +390,7 @@ export default function Login() {
         applyGymBranding(res.data.user);
       }
 
-      navigate('/dashboard');
+      setShowBurst(true);
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.detail || 'Login nahi ho paya.');
     } finally {
@@ -394,6 +400,8 @@ export default function Login() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-white">
+      <DumbbellBurstTransition active={showBurst} onComplete={handleBurstComplete} />
+
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-emerald-400">GymMate</h1>
@@ -415,7 +423,7 @@ export default function Login() {
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="10-digit mobile ya email"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -425,7 +433,7 @@ export default function Login() {
               <button
                 type="button"
                 onClick={() => setShowForgotModal(true)}
-                className="text-xs font-medium text-emerald-400 hover:underline"
+                className="text-xs font-medium text-emerald-400 hover:underline cursor-pointer"
               >
                 Forgot Password?
               </button>
@@ -436,14 +444,14 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+            disabled={loading || showBurst}
+            className="w-full min-h-[44px] rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60 cursor-pointer"
           >
             {loading ? 'Logging in...' : 'Login Karein'}
           </button>
@@ -454,7 +462,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => setShowSignupModal(true)}
-            className="font-semibold text-emerald-400 hover:underline"
+            className="font-semibold text-emerald-400 hover:underline cursor-pointer"
           >
             Create Account
           </button>
@@ -472,7 +480,7 @@ export default function Login() {
         onClose={() => setShowSignupModal(false)}
         onSuccess={() => {
           setShowSignupModal(false);
-          navigate('/dashboard');
+          setShowBurst(true);
         }}
       />
     </div>
