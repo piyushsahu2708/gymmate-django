@@ -187,6 +187,164 @@ function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
   );
 }
 
+function CreateAccountModal({ isOpen, onClose, onSuccess }) {
+  const [gymName, setGymName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const formatApiError = (errData) => {
+    if (!errData) return 'Account create nahi ho paya.';
+    if (typeof errData === 'string') return errData;
+    if (errData.error) return errData.error;
+    if (errData.detail) return errData.detail;
+    const firstKey = Object.keys(errData)[0];
+    if (firstKey) {
+      const val = errData[firstKey];
+      return Array.isArray(val) ? `${firstKey}: ${val[0]}` : String(val);
+    }
+    return 'Account create nahi ho paya.';
+  };
+
+  const handleSignup = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.post('/auth/signup/', {
+        gym_name: gymName.trim(),
+        name: ownerName.trim(),
+        owner_name: ownerName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        password,
+      });
+
+      const accessToken = res.data?.tokens?.access || res.data?.access;
+      const refreshToken = res.data?.tokens?.refresh || res.data?.refresh;
+
+      if (accessToken) {
+        localStorage.setItem('access_token', accessToken);
+      }
+      if (refreshToken) {
+        localStorage.setItem('refresh_token', refreshToken);
+      }
+      if (res.data?.user) {
+        localStorage.setItem('user', JSON.stringify(res.data.user));
+        applyGymBranding(res.data.user);
+      }
+
+      onSuccess?.();
+    } catch (err) {
+      setError(formatApiError(err.response?.data));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-emerald-400">Create Gym Account</h3>
+            <p className="text-xs text-slate-400">15 din ka Free Trial shuru karein</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-sm text-slate-400 hover:text-white"
+          >
+            Close
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/15 px-3 py-2 text-sm text-red-300">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSignup} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Gym Name</label>
+            <input
+              type="text"
+              required
+              value={gymName}
+              onChange={(e) => setGymName(e.target.value)}
+              placeholder="Iron Fitness Club"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Owner Name</label>
+            <input
+              type="text"
+              required
+              value={ownerName}
+              onChange={(e) => setOwnerName(e.target.value)}
+              placeholder="Aapka naam"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Mobile Number</label>
+            <input
+              type="text"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="10-digit mobile number"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Email</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="owner@gmail.com"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Password</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Kam se kam 6 characters"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="mt-2 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+          >
+            {loading ? 'Creating Account...' : 'Create Account'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
@@ -194,6 +352,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [showSignupModal, setShowSignupModal] = useState(false);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -285,12 +444,32 @@ export default function Login() {
             {loading ? 'Logging in...' : 'Login Karein'}
           </button>
         </form>
+
+        <div className="mt-5 border-t border-slate-800 pt-4 text-center text-sm text-slate-400">
+          Naya gym account chahiye?{' '}
+          <button
+            type="button"
+            onClick={() => setShowSignupModal(true)}
+            className="font-semibold text-emerald-400 hover:underline"
+          >
+            Create Account
+          </button>
+        </div>
       </div>
 
       <ForgotPasswordModal
         isOpen={showForgotModal}
         onClose={() => setShowForgotModal(false)}
         initialEmail={identifier.includes('@') ? identifier : ''}
+      />
+
+      <CreateAccountModal
+        isOpen={showSignupModal}
+        onClose={() => setShowSignupModal(false)}
+        onSuccess={() => {
+          setShowSignupModal(false);
+          navigate('/dashboard');
+        }}
       />
     </div>
   );
