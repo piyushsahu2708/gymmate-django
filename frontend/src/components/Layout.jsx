@@ -27,13 +27,6 @@ const NAV_ITEMS = [
   { to: '/settings', label: 'Settings & Branding', icon: Settings },
 ];
 
-function withCacheBust(url) {
-  const clean = String(url || '').trim();
-  if (!clean || clean.startsWith('data:') || clean.startsWith('blob:')) return clean;
-  const sep = clean.includes('?') ? '&' : '?';
-  return `${clean}${sep}t=${Date.now()}`;
-}
-
 export default function Layout({ title, children }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -47,7 +40,7 @@ export default function Layout({ title, children }) {
     user = null;
   }
 
-  const syncBrandingFromServer = useCallback((bustCache = false) => {
+  const syncBrandingFromServer = useCallback(() => {
     let active = true;
     api
       .get('/gym/profile/')
@@ -56,14 +49,13 @@ export default function Layout({ title, children }) {
         const gym = res.data?.gym;
         if (gym) {
           applyGymBranding(gym);
-          const baseLogo = resolveLogoUrl(gym) || gym.logo_url || gym.logo || '';
-          const finalLogo = bustCache && baseLogo ? withCacheBust(baseLogo) : baseLogo;
+          const resolvedLogo = resolveLogoUrl(gym) || gym.logo_url || gym.logo || '';
           setBranding({
             ...(getStoredBranding() || {}),
             gym_id: gym.id,
             gym_name: gym.gym_name,
-            logo_url: finalLogo,
-            logo: finalLogo,
+            logo_url: resolvedLogo,
+            logo: resolvedLogo,
           });
         }
       })
@@ -84,16 +76,11 @@ export default function Layout({ title, children }) {
   }, [title, branding]);
 
   useEffect(() => {
-    const cleanup = syncBrandingFromServer(false);
+    const cleanup = syncBrandingFromServer();
 
     const handleStorageOrBrandingChange = () => {
-      const latest = getStoredBranding() || {};
-      const latestLogo = latest.logo_url || latest.logo || '';
-      setBranding({
-        ...latest,
-        logo_url: latestLogo ? withCacheBust(latestLogo) : '',
-      });
-      syncBrandingFromServer(true);
+      setBranding(getStoredBranding() || {});
+      syncBrandingFromServer();
     };
 
     window.addEventListener('storage', handleStorageOrBrandingChange);

@@ -98,17 +98,17 @@ export function TopBrandHeader({
           </button>
         )}
 
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
           {showLogoImage ? (
             <img
-              key={displayLogo}
               src={displayLogo}
               alt={displayGymName}
+              onLoad={() => setImgFailed(false)}
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover"
             />
           ) : (
-            <Dumbbell className="h-4 w-4" />
+            <Dumbbell className="h-4 w-4 text-emerald-400" />
           )}
         </div>
 
