@@ -33,10 +33,10 @@ export default function Attendance() {
         api.get('/members/missing/'),
         api.get('/members/'),
       ]);
-      setGym(profileRes.data.gym);
-      setTodayData(todayRes.data);
-      setMissingData(missingRes.data);
-      setMembers(memRes.data || []);
+      setGym(profileRes.data?.gym || null);
+      setTodayData(todayRes.data || { date: '', total_present: 0, attendances: [] });
+      setMissingData(missingRes.data || { count: 0, missing_members: [] });
+      setMembers(Array.isArray(memRes.data) ? memRes.data : memRes.data?.results || []);
     } catch (err) {
       setError(err.response?.data?.error || 'Attendance data load nahi ho paya.');
     } finally {
@@ -53,9 +53,7 @@ export default function Attendance() {
     memberMap[m.id] = m;
   });
 
-  const checkinUrl = gym?.id
-    ? `${window.location.origin}/checkin/${gym.id}`
-    : '';
+  const checkinUrl = gym?.id ? `${window.location.origin}/checkin/${gym.id}` : '';
 
   const qrImageUrl = checkinUrl
     ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=${encodeURIComponent(
@@ -73,6 +71,7 @@ export default function Attendance() {
   const handlePrintPoster = () => {
     if (!gym || !qrImageUrl) return;
     const win = window.open('', '_blank', 'width=600,height=750');
+    if (!win) return;
     win.document.write(`
       <html>
         <head>
@@ -121,39 +120,41 @@ export default function Attendance() {
   return (
     <Layout title="QR Attendance">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h2 className="text-2xl font-bold">QR Gate Attendance</h2>
-          <p className="text-slate-400 text-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight">QR Gate Attendance</h2>
+          <p className="text-slate-400 text-xs sm:text-sm mt-0.5">
             Gate QR print karein, aaj ki attendance dekhein aur missing members ko follow-up karein
           </p>
         </div>
 
         <button
+          type="button"
           onClick={fetchAll}
-          className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-sm font-medium rounded-xl cursor-pointer"
+          disabled={loading}
+          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-sm font-medium rounded-xl transition shrink-0 disabled:opacity-60 cursor-pointer"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
+          <span>Refresh</span>
         </button>
       </div>
 
       {error && (
-        <div className="mb-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-sm">
+        <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Printable Gym Gate QR Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col items-center text-center">
+        {/* Gym Gate QR Card */}
+        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-6 flex flex-col items-center text-center">
           <div className="flex items-center gap-2 text-emerald-400 text-sm font-semibold mb-3">
             <QrCode className="w-4 h-4" />
-            Gym Entry QR Code
+            <span>Gym Entry QR Code</span>
           </div>
 
           {qrImageUrl ? (
-            <div className="bg-white p-3 rounded-2xl mb-4">
+            <div className="bg-white p-3 rounded-2xl mb-4 shadow-sm">
               <img
                 src={qrImageUrl}
                 alt="Gym Gate Attendance QR"
@@ -161,88 +162,103 @@ export default function Attendance() {
               />
             </div>
           ) : (
-            <div className="w-48 h-48 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500 text-xs mb-4">
+            <div className="w-48 h-48 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500 text-xs mb-4 animate-pulse">
               QR load ho raha hai...
             </div>
           )}
 
-          <p className="font-semibold text-base mb-1">{gym?.gym_name || 'Your Gym'}</p>
+          <p className="font-semibold text-base text-white mb-1">{gym?.gym_name || 'Your Gym'}</p>
           <p className="text-xs text-slate-400 mb-4 break-all">{checkinUrl}</p>
 
           <div className="w-full space-y-2">
             <button
+              type="button"
               onClick={handlePrintPoster}
               disabled={!qrImageUrl}
-              className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              Print Gate QR Poster
+              <span>Print Gate QR Poster</span>
             </button>
 
             <div className="grid grid-cols-2 gap-2">
               <button
+                type="button"
                 onClick={handleCopyLink}
                 disabled={!checkinUrl}
-                className="py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Copied!' : 'Copy Link'}
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copied ? 'Copied!' : 'Copy Link'}</span>
               </button>
 
               <a
                 href={checkinUrl || '#'}
                 target="_blank"
                 rel="noreferrer"
-                className="py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5"
+                className="min-h-[40px] py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                Test Check-In
+                <span>Test Check-In</span>
               </a>
             </div>
           </div>
         </div>
 
-        {/* Right: Today's Attendance & Missing Members Tabs */}
-        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col">
+        {/* Today's Attendance & Missing Members Tabs */}
+        <div className="lg:col-span-2 bg-slate-900/95 border border-slate-800 rounded-2xl p-5 flex flex-col">
           {/* Tabs */}
-          <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-800 pb-3">
+          <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-800 pb-3 tabular-nums">
             <button
+              type="button"
               onClick={() => setActiveTab('today')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+              className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
                 activeTab === 'today'
                   ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-slate-950 text-slate-400 hover:text-white'
+                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800/80'
               }`}
             >
               <UserCheck className="w-4 h-4" />
-              Aaj Present ({todayData.total_present || 0})
+              <span>Aaj Present ({Number(todayData.total_present || 0).toLocaleString('en-IN')})</span>
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('missing')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+              className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
                 activeTab === 'missing'
                   ? 'bg-amber-500 text-slate-950'
-                  : 'bg-slate-950 text-slate-400 hover:text-white'
+                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800/80'
               }`}
             >
               <UserX className="w-4 h-4" />
-              7+ Din se Missing ({missingData.count || 0})
+              <span>7+ Din se Missing ({Number(missingData.count || 0).toLocaleString('en-IN')})</span>
             </button>
           </div>
 
           {loading ? (
-            <p className="text-slate-400 text-sm py-8 text-center">Load ho raha hai...</p>
+            <div className="space-y-2.5 py-2">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="h-16 rounded-xl bg-slate-950 border border-slate-800 animate-pulse"
+                />
+              ))}
+            </div>
           ) : activeTab === 'today' ? (
             todayData.attendances?.length === 0 ? (
-              <div className="text-center py-10 text-slate-400 text-sm">
+              <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 text-center py-10 px-4 text-slate-400 text-sm">
                 <p className="mb-2">Aaj abhi tak kisi member ne check-in nahi kiya hai.</p>
                 <p className="text-xs text-slate-500">
-                  Left side mein <strong>Test Check-In</strong> par click karke khud test karke dekhein!
+                  QR card mein <strong>Test Check-In</strong> par click karke khud test karke dekhein!
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2.5 tabular-nums">
                 {todayData.attendances.map((a) => {
                   const m = memberMap[a.member];
                   const name = a.member_name || m?.name || `Member #${a.member}`;
@@ -250,13 +266,13 @@ export default function Attendance() {
                   return (
                     <div
                       key={a.id}
-                      className="flex items-center justify-between p-3.5 rounded-xl bg-slate-950 border border-slate-800"
+                      className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800"
                     >
-                      <div>
-                        <p className="font-medium text-sm text-white">{name}</p>
-                        {phone && <p className="text-xs text-slate-400">{phone}</p>}
+                      <div className="min-w-0">
+                        <p className="font-medium text-sm text-white truncate">{name}</p>
+                        {phone && <p className="text-xs text-slate-400 truncate">{phone}</p>}
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-medium">
+                      <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium shrink-0">
                         {formatTime(a.time)}
                       </span>
                     </div>
@@ -265,11 +281,11 @@ export default function Attendance() {
               </div>
             )
           ) : missingData.missing_members?.length === 0 ? (
-            <div className="text-center py-10 text-slate-400 text-sm">
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 text-center py-10 px-4 text-slate-400 text-sm">
               Sabhi active members regular aa rahe hain! Koi 7 din se missing nahi hai.
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 tabular-nums">
               {missingData.missing_members.map((m) => (
                 <div
                   key={m.id}
@@ -277,19 +293,20 @@ export default function Attendance() {
                 >
                   <div className="min-w-0">
                     <p className="font-medium text-sm text-white truncate">{m.name}</p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-400 truncate mt-0.5">
                       {m.phone} • Last Visit:{' '}
-                      <span className="text-amber-400">
+                      <span className="text-amber-400 font-medium">
                         {m.last_attendance_date || 'Kabhi nahi aaye'}
                       </span>
                     </p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => openMissingWhatsApp(m)}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-xs font-medium cursor-pointer"
+                    className="min-h-[38px] shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-medium transition cursor-pointer"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
-                    Follow-Up
+                    <span>Follow-Up</span>
                   </button>
                 </div>
               ))}
