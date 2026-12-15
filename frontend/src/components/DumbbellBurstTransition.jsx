@@ -18,7 +18,7 @@ export function DumbbellBurstTransition({ active, onComplete }) {
     if (prefersReduced) {
       const immediateTimer = setTimeout(() => {
         onComplete?.();
-      }, 120);
+      }, 150);
       return () => clearTimeout(immediateTimer);
     }
 
@@ -30,7 +30,7 @@ export function DumbbellBurstTransition({ active, onComplete }) {
     setPhase('blast');
     setTimeout(() => {
       onComplete?.();
-    }, 780);
+    }, 1350);
   };
 
   if (!active || phase === 'idle') return null;
@@ -43,17 +43,17 @@ export function DumbbellBurstTransition({ active, onComplete }) {
             transform: scale(1) rotate(0deg);
           }
           50% {
-            transform: scale(1.07) rotate(-6deg);
+            transform: scale(1.08) rotate(-8deg);
           }
         }
 
         @keyframes gmIdlePulseRing {
           0% {
             transform: scale(0.95);
-            opacity: 0.65;
+            opacity: 0.7;
           }
           100% {
-            transform: scale(1.55);
+            transform: scale(1.65);
             opacity: 0;
           }
         }
@@ -64,35 +64,40 @@ export function DumbbellBurstTransition({ active, onComplete }) {
             opacity: 1;
             filter: brightness(1);
           }
-          55% {
-            transform: scale(2.15) rotate(540deg);
+          28% {
+            transform: scale(1.35) rotate(220deg);
             opacity: 1;
+            filter: brightness(1.15);
+          }
+          62% {
+            transform: scale(2.35) rotate(600deg);
+            opacity: 0.92;
             filter: brightness(1.4);
           }
           100% {
-            transform: scale(4.2) rotate(900deg);
+            transform: scale(4.6) rotate(980deg);
             opacity: 0;
-            filter: brightness(1.8);
+            filter: brightness(1.85);
           }
         }
 
         @keyframes gmWaveExpand {
           0% {
-            transform: scale(0.3);
+            transform: scale(0.25);
             opacity: 0.95;
           }
           100% {
-            transform: scale(4.8);
+            transform: scale(5.4);
             opacity: 0;
           }
         }
 
         @keyframes gmOverlayFadeOut {
           0% {
-            opacity: 0.97;
+            opacity: 0.98;
           }
-          55% {
-            opacity: 0.92;
+          68% {
+            opacity: 0.94;
           }
           100% {
             opacity: 0;
@@ -100,31 +105,31 @@ export function DumbbellBurstTransition({ active, onComplete }) {
         }
 
         .gm-dumbbell-ready {
-          animation: gmDumbbellIdleFloat 1.8s ease-in-out infinite;
+          animation: gmDumbbellIdleFloat 2s ease-in-out infinite;
         }
 
         .gm-idle-ring {
-          animation: gmIdlePulseRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+          animation: gmIdlePulseRing 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
         }
 
         .gm-dumbbell-spin-blast {
-          animation: gmDumbbellSpinBlast 0.76s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+          animation: gmDumbbellSpinBlast 1.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
 
         .gm-wave-ring-1 {
-          animation: gmWaveExpand 0.74s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+          animation: gmWaveExpand 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
         }
 
         .gm-wave-ring-2 {
-          animation: gmWaveExpand 0.74s cubic-bezier(0.16, 1, 0.3, 1) 0.11s forwards;
+          animation: gmWaveExpand 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.28s forwards;
         }
 
         .gm-wave-ring-3 {
-          animation: gmWaveExpand 0.74s cubic-bezier(0.16, 1, 0.3, 1) 0.22s forwards;
+          animation: gmWaveExpand 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.48s forwards;
         }
 
         .gm-backdrop-blast {
-          animation: gmOverlayFadeOut 0.76s ease-out forwards;
+          animation: gmOverlayFadeOut 1.32s ease-out forwards;
         }
       `}</style>
 
@@ -168,7 +173,7 @@ export function DumbbellBurstTransition({ active, onComplete }) {
 
         {/* Prompt Text (fades out on tap) */}
         <div
-          className={`mt-6 text-center transition-opacity duration-200 ${
+          className={`mt-6 text-center transition-opacity duration-300 ${
             phase === 'ready' ? 'opacity-100' : 'opacity-0'
           }`}
         >
