@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { applyGymBranding } from '../utils/branding';
@@ -353,6 +353,10 @@ export default function Login() {
   const [error, setError] = useState('');
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showSignupModal, setShowSignupModal] = useState(false);
+
+  useEffect(() => {
+    api.get('/health/').catch(() => {});
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();

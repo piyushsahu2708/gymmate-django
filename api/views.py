@@ -177,6 +177,12 @@ def _compute_daily_totals(gym, target_date):
     }
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def health_check(request):
+    return Response({'status': 'ok', 'service': 'gymmate'}, status=status.HTTP_200_OK)
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def owner_signup(request):

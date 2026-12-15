@@ -80,4 +80,7 @@ urlpatterns = [
     path('auth/forgot-password/', views.forgot_password_request, name='forgot-password'),
     path('auth/reset-password/', views.reset_password_confirm, name='reset-password'),
 
+    path('health/', views.health_check, name='health-check'),
+    path('auth/forgot-password/', views.forgot_password_request, name='forgot-password'),
+    path('auth/reset-password/', views.reset_password_confirm, name='reset-password'),
 ]
