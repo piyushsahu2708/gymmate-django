@@ -200,16 +200,21 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post('/auth/login/', {
-        identifier: identifier.trim(),
-        password,
-      });
+      const trimmed = identifier.trim();
+      const payload = trimmed.includes('@')
+        ? { email: trimmed, password }
+        : { phone: trimmed, password };
 
-      if (res.data?.access) {
-        localStorage.setItem('access_token', res.data.access);
+      const res = await api.post('/auth/login/', payload);
+
+      const accessToken = res.data?.tokens?.access || res.data?.access;
+      const refreshToken = res.data?.tokens?.refresh || res.data?.refresh;
+
+      if (accessToken) {
+        localStorage.setItem('access_token', accessToken);
       }
-      if (res.data?.refresh) {
-        localStorage.setItem('refresh_token', res.data.refresh);
+      if (refreshToken) {
+        localStorage.setItem('refresh_token', refreshToken);
       }
       if (res.data?.user) {
         localStorage.setItem('user', JSON.stringify(res.data.user));
