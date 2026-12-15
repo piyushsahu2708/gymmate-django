@@ -19,6 +19,8 @@ import Layout from '../components/Layout';
 
 const todayISO = () => new Date().toISOString().split('T')[0];
 
+const formatINR = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
+
 const addMonthsISO = (dateStr, months) => {
   const d = new Date(dateStr || todayISO());
   const day = d.getDate();
@@ -63,6 +65,29 @@ const getStoredRole = () => {
     return 'owner';
   }
 };
+
+function StatusBadge({ status }) {
+  const normalized = String(status || 'active').toLowerCase();
+  if (normalized === 'frozen') {
+    return (
+      <span className="px-2.5 py-1 rounded-full text-xs font-medium capitalize bg-sky-500/15 text-sky-300 shrink-0">
+        Frozen
+      </span>
+    );
+  }
+  if (normalized === 'expired') {
+    return (
+      <span className="px-2.5 py-1 rounded-full text-xs font-medium capitalize bg-rose-500/15 text-rose-300 shrink-0">
+        Expired
+      </span>
+    );
+  }
+  return (
+    <span className="px-2.5 py-1 rounded-full text-xs font-medium capitalize bg-emerald-500/15 text-emerald-300 shrink-0">
+      Active
+    </span>
+  );
+}
 
 export default function Members() {
   const [members, setMembers] = useState([]);
@@ -563,7 +588,7 @@ export default function Members() {
     const digits = String(m.phone || '').replace(/\D/g, '').slice(-10);
     const msg =
       Number(m.pending_due) > 0
-        ? `Hello ${m.name}, your ₹${m.pending_due} membership due is pending (Expiry: ${m.expiry_date}).`
+        ? `Hello ${m.name}, your ${formatINR(m.pending_due)} membership due is pending (Expiry: ${m.expiry_date}).`
         : `Hello ${m.name}, your membership is active until ${m.expiry_date}.`;
     window.open(`https://wa.me/91${digits}?text=${encodeURIComponent(msg)}`, '_blank');
   };
@@ -573,24 +598,24 @@ export default function Members() {
   return (
     <Layout title="Members">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h2 className="text-2xl font-bold">
-            {loading ? 'Members' : `Members (${members.length})`}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-6">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums">
+            {loading ? 'Members' : `Members (${Number(members.length).toLocaleString('en-IN')})`}
           </h2>
-          <p className="text-slate-400 text-sm">
+          <p className="text-slate-400 text-xs sm:text-sm mt-0.5">
             Add members, search, track dues, and export records
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isOwner && (
             <>
               <button
                 type="button"
                 onClick={() => handleExport('xlsx')}
                 disabled={Boolean(exporting)}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-emerald-400 text-sm font-medium rounded-xl transition cursor-pointer"
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-60 text-emerald-400 text-xs sm:text-sm font-medium rounded-xl transition cursor-pointer"
               >
                 {exporting === 'xlsx' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -603,7 +628,7 @@ export default function Members() {
                 type="button"
                 onClick={() => handleExport('csv')}
                 disabled={Boolean(exporting)}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-sm font-medium rounded-xl transition cursor-pointer"
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-60 text-slate-200 text-xs sm:text-sm font-medium rounded-xl transition cursor-pointer"
               >
                 {exporting === 'csv' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -617,7 +642,7 @@ export default function Members() {
           <button
             type="button"
             onClick={() => setBulkOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-xl transition cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-white text-xs sm:text-sm font-medium rounded-xl transition cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             Bulk Add
@@ -625,7 +650,7 @@ export default function Members() {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold rounded-xl transition cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-semibold rounded-xl transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Add Member
@@ -637,11 +662,11 @@ export default function Members() {
       {toast && (
         <div className="mb-4 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          {toast}
+          <span>{toast}</span>
         </div>
       )}
       {error && (
-        <div className="mb-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-sm">
+        <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm">
           {error}
         </div>
       )}
@@ -656,12 +681,12 @@ export default function Members() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name or phone..."
-              className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] pl-10 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-sm font-medium shrink-0 cursor-pointer"
+            className="min-h-[42px] px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-sm font-medium shrink-0 cursor-pointer"
           >
             Search
           </button>
@@ -679,7 +704,7 @@ export default function Members() {
               key={tab.key}
               type="button"
               onClick={() => setStatusFilter(tab.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                 statusFilter === tab.key
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
                   : 'text-slate-400 hover:text-white'
@@ -697,7 +722,7 @@ export default function Members() {
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className="h-20 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"
+              className="h-24 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"
             />
           ))}
         </div>
@@ -707,7 +732,7 @@ export default function Members() {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 text-slate-950 text-sm font-semibold rounded-xl cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold rounded-xl cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Add First Member
@@ -725,24 +750,14 @@ export default function Members() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-semibold text-white truncate">{m.name}</p>
-                    <p className="text-xs text-slate-400 truncate">
+                    <p className="text-xs text-slate-400 truncate tabular-nums">
                       {m.phone} {m.email ? `• ${m.email}` : ''}
                     </p>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize shrink-0 ${
-                      m.status === 'active'
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : m.status === 'frozen'
-                        ? 'bg-sky-500/15 text-sky-400'
-                        : 'bg-rose-500/15 text-rose-400'
-                    }`}
-                  >
-                    {m.status}
-                  </span>
+                  <StatusBadge status={m.status} />
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-xs bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/80">
+                <div className="grid grid-cols-3 gap-2 text-xs bg-slate-950/80 p-2.5 rounded-xl border border-slate-800/80 tabular-nums">
                   <div>
                     <p className="text-slate-500">Plan</p>
                     <p className="text-slate-200 font-medium">{m.plan_months}M</p>
@@ -756,7 +771,7 @@ export default function Members() {
                           : 'text-slate-400'
                       }
                     >
-                      ₹{m.pending_due}
+                      {formatINR(m.pending_due)}
                     </p>
                   </div>
                   <div>
@@ -765,11 +780,11 @@ export default function Members() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-1.5 pt-1">
+                <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => openPaymentHistory(m)}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-400 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
                   >
                     <IndianRupee className="w-3.5 h-3.5" />
                     Pay
@@ -777,32 +792,32 @@ export default function Members() {
                   <button
                     type="button"
                     onClick={() => openFreezeModal(m)}
-                    title="Freeze"
-                    className="p-2 rounded-lg bg-sky-500/15 text-sky-400 cursor-pointer"
+                    aria-label="Freeze membership"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 cursor-pointer"
                   >
                     <Snowflake className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => openWhatsApp(m)}
-                    title="WhatsApp"
-                    className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 cursor-pointer"
+                    aria-label="Send WhatsApp"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => openEditModal(m)}
-                    title="Edit"
-                    className="p-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer"
+                    aria-label="Edit member"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(m)}
-                    title="Delete"
-                    className="p-2 rounded-lg bg-red-500/10 text-red-400 cursor-pointer"
+                    aria-label="Delete member"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -826,7 +841,7 @@ export default function Members() {
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-800 tabular-nums">
                   {members.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-800/40">
                       <td className="px-4 py-3">
@@ -839,30 +854,23 @@ export default function Members() {
                         {m.plan_months} Month{m.plan_months > 1 ? 's' : ''}
                       </td>
                       <td className="px-4 py-3 text-slate-300">
-                        ₹{m.fees_amount} / <span className="text-emerald-400">₹{m.amount_paid}</span>
+                        {formatINR(m.fees_amount)} /{' '}
+                        <span className="text-emerald-400">{formatINR(m.amount_paid)}</span>
                       </td>
                       <td className="px-4 py-3">
                         {Number(m.pending_due) > 0 ? (
-                          <span className="text-amber-400 font-semibold">₹{m.pending_due}</span>
+                          <span className="text-amber-400 font-semibold">
+                            {formatINR(m.pending_due)}
+                          </span>
                         ) : (
-                          <span className="text-slate-500">₹0</span>
+                          <span className="text-slate-500">{formatINR(0)}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-slate-300 whitespace-nowrap">
                         {m.expiry_date}
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize ${
-                            m.status === 'active'
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : m.status === 'frozen'
-                              ? 'bg-sky-500/15 text-sky-400'
-                              : 'bg-rose-500/15 text-rose-400'
-                          }`}
-                        >
-                          {m.status}
-                        </span>
+                        <StatusBadge status={m.status} />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
@@ -870,7 +878,7 @@ export default function Members() {
                             type="button"
                             onClick={() => openPaymentHistory(m)}
                             title="Payments & Partial Pay"
-                            className="p-2 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer"
+                            className="p-2 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
                           >
                             <IndianRupee className="w-4 h-4" />
                           </button>
@@ -878,7 +886,7 @@ export default function Members() {
                             type="button"
                             onClick={() => openFreezeModal(m)}
                             title="Freeze Membership"
-                            className="p-2 rounded-lg bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 cursor-pointer"
+                            className="p-2 rounded-lg bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
                           >
                             <Snowflake className="w-4 h-4" />
                           </button>
@@ -886,7 +894,7 @@ export default function Members() {
                             type="button"
                             onClick={() => openWhatsApp(m)}
                             title="WhatsApp Reminder"
-                            className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
+                            className="p-2 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
                           >
                             <MessageCircle className="w-4 h-4" />
                           </button>
@@ -902,7 +910,7 @@ export default function Members() {
                             type="button"
                             onClick={() => handleDelete(m)}
                             title="Delete"
-                            className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 cursor-pointer"
+                            className="p-2 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -927,7 +935,7 @@ export default function Members() {
                   <Snowflake className="w-5 h-5 text-sky-400" />
                   {freezeMember.name} — Membership Freeze
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-400 tabular-nums">
                   Expiry: <span className="text-white">{freezeMember.expiry_date}</span> • Status:{' '}
                   <span className="capitalize text-sky-400">{freezeMember.status}</span>
                 </p>
@@ -956,7 +964,7 @@ export default function Members() {
                       onChange={(e) =>
                         setFreezeForm((prev) => ({ ...prev, start_date: e.target.value }))
                       }
-                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
+                      className="w-full min-h-[42px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                     />
                   </div>
                   <div>
@@ -968,7 +976,7 @@ export default function Members() {
                       onChange={(e) =>
                         setFreezeForm((prev) => ({ ...prev, end_date: e.target.value }))
                       }
-                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
+                      className="w-full min-h-[42px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                     />
                   </div>
                 </div>
@@ -982,17 +990,17 @@ export default function Members() {
                       setFreezeForm((prev) => ({ ...prev, reason: e.target.value }))
                     }
                     placeholder="e.g. Travel or medical rest"
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
-                <div className="flex items-center justify-between text-xs text-slate-400">
+                <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
                   <span>
                     Duration: <strong className="text-sky-400">{freezeDaysPreview} days</strong>
                   </span>
                   <button
                     type="submit"
                     disabled={freezing || freezeDaysPreview <= 0}
-                    className="px-4 py-2 bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center gap-1.5 cursor-pointer"
                   >
                     {freezing && <Loader2 className="w-4 h-4 animate-spin" />}
                     Freeze Membership
@@ -1016,7 +1024,7 @@ export default function Members() {
                   No freeze records yet.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2 tabular-nums">
                   {freezeHistory.map((f) => (
                     <div
                       key={f.id}
@@ -1049,7 +1057,7 @@ export default function Members() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-lg font-bold">{selectedMember.name} — Payments</h3>
-                <p className="text-xs text-slate-400">{selectedMember.phone}</p>
+                <p className="text-xs text-slate-400 tabular-nums">{selectedMember.phone}</p>
               </div>
               <button
                 type="button"
@@ -1064,23 +1072,23 @@ export default function Members() {
               <div className="py-10 text-center text-slate-400 text-sm">Loading payments...</div>
             ) : (
               <>
-                <div className="grid grid-cols-3 gap-3 mb-5">
+                <div className="grid grid-cols-3 gap-3 mb-5 tabular-nums">
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                     <p className="text-xs text-slate-400">Total Fees</p>
                     <p className="text-lg font-bold text-white">
-                      ₹{historyData?.summary?.total_fees ?? selectedMember.fees_amount}
+                      {formatINR(historyData?.summary?.total_fees ?? selectedMember.fees_amount)}
                     </p>
                   </div>
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                     <p className="text-xs text-slate-400">Paid</p>
                     <p className="text-lg font-bold text-emerald-400">
-                      ₹{historyData?.summary?.total_paid ?? selectedMember.amount_paid}
+                      {formatINR(historyData?.summary?.total_paid ?? selectedMember.amount_paid)}
                     </p>
                   </div>
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                     <p className="text-xs text-slate-400">Pending Due</p>
                     <p className="text-lg font-bold text-amber-400">
-                      ₹{historyData?.summary?.pending_due ?? selectedMember.pending_due}
+                      {formatINR(historyData?.summary?.pending_due ?? selectedMember.pending_due)}
                     </p>
                   </div>
                 </div>
@@ -1101,12 +1109,12 @@ export default function Members() {
                       value={partialAmount}
                       onChange={(e) => setPartialAmount(e.target.value)}
                       placeholder="Amount (e.g. 500)"
-                      className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
+                      className="flex-1 min-h-[42px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white"
                     />
                     <select
                       value={partialMode}
                       onChange={(e) => setPartialMode(e.target.value)}
-                      className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white uppercase"
+                      className="min-h-[42px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white uppercase"
                     >
                       <option value="upi">UPI</option>
                       <option value="cash">Cash</option>
@@ -1114,7 +1122,7 @@ export default function Members() {
                     <button
                       type="submit"
                       disabled={collecting}
-                      className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="min-h-[42px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {collecting && <Loader2 className="w-4 h-4 animate-spin" />}
                       Save Payment & Generate Invoice
@@ -1131,7 +1139,7 @@ export default function Members() {
                       No payments recorded yet.
                     </div>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2 tabular-nums">
                       {historyData.payments.map((p) => (
                         <div
                           key={p.id}
@@ -1139,7 +1147,7 @@ export default function Members() {
                         >
                           <div>
                             <p className="text-sm font-semibold text-white">
-                              ₹{p.amount}{' '}
+                              {formatINR(p.amount)}{' '}
                               <span className="ml-1.5 px-2 py-0.5 text-[10px] uppercase rounded-full bg-slate-800 text-slate-300">
                                 {p.payment_mode}
                               </span>
@@ -1152,7 +1160,7 @@ export default function Members() {
                             type="button"
                             onClick={() => handleDownloadReceipt(p)}
                             disabled={downloadingId === p.id}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-medium cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-medium cursor-pointer"
                           >
                             {downloadingId === p.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1199,7 +1207,7 @@ export default function Members() {
                     value={form.name}
                     onChange={(e) => handleFormChange('name', e.target.value)}
                     placeholder="e.g. Rahul Verma"
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div>
@@ -1210,7 +1218,7 @@ export default function Members() {
                     value={form.phone}
                     onChange={(e) => handleFormChange('phone', e.target.value)}
                     placeholder="10-digit mobile"
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
               </div>
@@ -1222,7 +1230,7 @@ export default function Members() {
                   value={form.email}
                   onChange={(e) => handleFormChange('email', e.target.value)}
                   placeholder="member@gmail.com"
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                  className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                 />
               </div>
 
@@ -1232,7 +1240,7 @@ export default function Members() {
                   <select
                     value={form.plan_months}
                     onChange={(e) => handleFormChange('plan_months', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   >
                     <option value={1}>1 Month</option>
                     <option value={3}>3 Months</option>
@@ -1248,7 +1256,7 @@ export default function Members() {
                     min="0"
                     value={form.fees_amount}
                     onChange={(e) => handleFormChange('fees_amount', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div>
@@ -1259,7 +1267,7 @@ export default function Members() {
                     min="0"
                     value={form.amount_paid}
                     onChange={(e) => handleFormChange('amount_paid', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
               </div>
@@ -1271,7 +1279,7 @@ export default function Members() {
                     type="date"
                     value={form.join_date}
                     onChange={(e) => handleFormChange('join_date', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
                 <div>
@@ -1280,7 +1288,7 @@ export default function Members() {
                     type="date"
                     value={form.expiry_date}
                     onChange={(e) => handleFormChange('expiry_date', e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
+                    className="w-full min-h-[42px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white"
                   />
                 </div>
               </div>
@@ -1294,7 +1302,7 @@ export default function Members() {
                         key={mode}
                         type="button"
                         onClick={() => handleFormChange('payment_mode', mode)}
-                        className={`flex-1 py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
+                        className={`flex-1 min-h-[42px] py-2 rounded-xl text-sm font-medium uppercase border cursor-pointer ${
                           form.payment_mode === mode
                             ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
                             : 'bg-slate-950 border-slate-700 text-slate-400'
@@ -1310,7 +1318,7 @@ export default function Members() {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full py-2.5 mt-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 mt-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {editingMember ? 'Save Changes' : 'Save Member & Generate Invoice'}
@@ -1351,11 +1359,11 @@ export default function Members() {
                 <button
                   type="button"
                   onClick={handleDownloadSampleCsv}
-                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium cursor-pointer"
+                  className="min-h-[36px] px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium cursor-pointer"
                 >
                   Sample CSV
                 </button>
-                <label className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded-lg font-medium cursor-pointer">
+                <label className="min-h-[36px] inline-flex items-center px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded-lg font-medium cursor-pointer">
                   Upload CSV
                   <input
                     type="file"
@@ -1371,7 +1379,7 @@ export default function Members() {
               <div
                 className={`mb-3 p-3 rounded-xl text-xs border ${
                   bulkFeedback.type === 'error'
-                    ? 'bg-red-500/15 border-red-500/30 text-red-300'
+                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
                     : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
                 }`}
               >
@@ -1391,7 +1399,7 @@ export default function Members() {
 
               {bulkPreviewRows.length > 0 && (
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-xs tabular-nums">
                     <span className="text-slate-300 font-medium">
                       Preview ({bulkPreviewRows.length} rows)
                     </span>
@@ -1404,6 +1412,25 @@ export default function Members() {
                       )}
                     </div>
                   </div>
+                  <div className="max-h-36 overflow-y-auto space-y-1 text-xs">
+                    {bulkPreviewRows.map((r) => (
+                      <div
+                        key={r.lineNumber}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg ${
+                          r.valid
+                            ? 'bg-emerald-500/5 text-slate-300'
+                            : 'bg-rose-500/10 text-rose-300'
+                        }`}
+                      >
+                        <span className="truncate">
+                          Line {r.lineNumber}: {r.name || '(no name)'} • {r.phone || '(no phone)'}
+                        </span>
+                        <span className="shrink-0 font-medium">
+                          {r.valid ? `${r.plan_months}M • ${formatINR(r.amount_paid)}` : r.issues.join(', ')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1414,14 +1441,14 @@ export default function Members() {
                     setBulkText('');
                     setBulkFeedback(null);
                   }}
-                  className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-xl cursor-pointer"
                 >
                   Clear
                 </button>
                 <button
                   type="submit"
                   disabled={bulkSaving || validBulkCount === 0}
-                  className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 min-h-[42px] py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {bulkSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                   {validBulkCount > 0
