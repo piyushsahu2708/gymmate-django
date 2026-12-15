@@ -76,4 +76,8 @@ urlpatterns = [
     # Gym Expenses & Net Profit (Owner Only)
     path('expenses/', views.expenses_list_create, name='expenses_list_create'),
     path('expenses/<int:pk>/', views.expense_detail, name='expense_detail'),
+
+    path('auth/forgot-password/', views.forgot_password_request, name='forgot-password'),
+    path('auth/reset-password/', views.reset_password_confirm, name='reset-password'),
+
 ]

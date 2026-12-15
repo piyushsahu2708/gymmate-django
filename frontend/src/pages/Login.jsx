@@ -1,166 +1,292 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Dumbbell, Phone, Lock, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import {
-  applyGymBranding,
-  getStoredBranding,
-  loadTenantBrandingFromUrl,
-  resolveLogoUrl,
-} from '../utils/branding';
+import { applyGymBranding } from '../utils/branding';
 
-export default function Login() {
-  const navigate = useNavigate();
-  const [loginId, setLoginId] = useState('');
-  const [password, setPassword] = useState('');
+function ForgotPasswordModal({ isOpen, onClose, initialEmail = '' }) {
+  const [step, setStep] = useState('email');
+  const [email, setEmail] = useState(initialEmail);
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [branding, setBranding] = useState(() => getStoredBranding());
 
-  useEffect(() => {
-    loadTenantBrandingFromUrl().then((b) => {
-      if (b) setBranding(b);
-    });
-  }, []);
+  if (!isOpen) return null;
 
-  const handleSubmit = async (e) => {
+  const resetModalState = () => {
+    setStep('email');
+    setOtp('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setMessage('');
+    setError('');
+    setLoading(false);
+  };
+
+  const handleClose = () => {
+    resetModalState();
+    onClose();
+  };
+
+  const handleSendOtp = async (e) => {
     e.preventDefault();
     setError('');
+    setMessage('');
     setLoading(true);
-
-    const raw = loginId.trim();
-    const cleanedLogin = raw.includes('@') ? raw : raw.replace(/^0+/, '');
-
     try {
-      const res = await api.post('/auth/login/', {
-        phone: cleanedLogin,
-        email: cleanedLogin,
-        password,
-      });
-
-      const tokens = res.data?.tokens || {};
-      const accessToken = tokens.access || res.data?.access;
-      const refreshToken = tokens.refresh || res.data?.refresh;
-      const userData = res.data?.user || {};
-
-      if (accessToken) {
-        localStorage.setItem('access_token', accessToken);
-        localStorage.setItem('token', accessToken);
-      }
-      if (refreshToken) {
-        localStorage.setItem('refresh_token', refreshToken);
-      }
-      if (userData && Object.keys(userData).length > 0) {
-        localStorage.setItem('user', JSON.stringify(userData));
-      }
-
-      if (userData?.gym_id || userData?.gym_name) {
-        applyGymBranding({
-          id: userData.gym_id,
-          gym_name: userData.gym_name,
-          logo_url: userData.logo_url || null,
-        });
-      }
-      navigate('/');
+      const res = await api.post('/auth/forgot-password/', { email: email.trim() });
+      setMessage(res.data?.message || 'OTP bhej diya gaya hai.');
+      setStep('otp');
     } catch (err) {
-      const data = err.response?.data;
-      const backendMsg =
-        typeof data === 'string'
-          ? data
-          : data?.error || data?.detail || data?.message;
-      setError(backendMsg || 'Login nahi ho paya. Details dobara check karein.');
+      setError(err.response?.data?.error || 'OTP bhejne mein error aaya.');
     } finally {
       setLoading(false);
     }
   };
 
-  const displayName = branding?.gym_name || 'GymMate';
-  const logoSrc = resolveLogoUrl(branding);
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+
+    if (newPassword !== confirmPassword) {
+      setError('Dono passwords match nahi kar rahe.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await api.post('/auth/reset-password/', {
+        email: email.trim(),
+        otp: otp.trim(),
+        new_password: newPassword,
+      });
+      setMessage(res.data?.message || 'Password reset ho gaya. Ab login karein.');
+      setTimeout(() => {
+        handleClose();
+      }, 1400);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Password reset nahi ho paya.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl">
-        <div className="flex items-center justify-center gap-2.5 mb-2">
-          {logoSrc ? (
-            <img
-              src={logoSrc}
-              alt={displayName}
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
-              className="w-11 h-11 rounded-xl object-contain bg-white p-1 border border-slate-700"
-            />
-          ) : (
-            <div className="bg-emerald-500 p-2.5 rounded-xl text-slate-950">
-              <Dumbbell className="w-6 h-6" />
-            </div>
-          )}
-          <h1 className="text-2xl font-bold tracking-tight">{displayName}</h1>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-lg font-semibold">Forgot Password</h3>
+          <button
+            type="button"
+            onClick={handleClose}
+            className="text-sm text-slate-400 hover:text-white"
+          >
+            Close
+          </button>
         </div>
-        <p className="text-center text-slate-400 text-sm mb-6">
-          {branding?.gym_name
-            ? `${branding.gym_name} dashboard mein login karein`
-            : 'Apne gym dashboard mein login karein'}
-        </p>
 
         {error && (
-          <div className="mb-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-sm">
+          <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/15 px-3 py-2 text-sm text-red-300">
+            {error}
+          </div>
+        )}
+        {message && (
+          <div className="mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2 text-sm text-emerald-300">
+            {message}
+          </div>
+        )}
+
+        {step === 'email' ? (
+          <form onSubmit={handleSendOtp} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Registered Email</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="owner@gmail.com"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {loading ? 'Sending OTP...' : 'Send OTP'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleResetPassword} className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">6-Digit OTP</label>
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                placeholder="123456"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">New Password</label>
+              <input
+                type="password"
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Naya password"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Confirm Password</label>
+              <input
+                type="password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Password dubara dalein"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setStep('email')}
+                className="text-slate-400 hover:text-white"
+              >
+                Change Email
+              </button>
+              <button
+                type="button"
+                onClick={handleSendOtp}
+                disabled={loading}
+                className="text-emerald-400 hover:underline disabled:opacity-60"
+              >
+                Resend OTP
+              </button>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {loading ? 'Updating...' : 'Reset Password'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function Login() {
+  const navigate = useNavigate();
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [showForgotModal, setShowForgotModal] = useState(false);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.post('/auth/login/', {
+        identifier: identifier.trim(),
+        password,
+      });
+
+      if (res.data?.access) {
+        localStorage.setItem('access_token', res.data.access);
+      }
+      if (res.data?.refresh) {
+        localStorage.setItem('refresh_token', res.data.refresh);
+      }
+      if (res.data?.user) {
+        localStorage.setItem('user', JSON.stringify(res.data.user));
+        applyGymBranding(res.data.user);
+      }
+
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.response?.data?.error || err.response?.data?.detail || 'Login nahi ho paya.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-white">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
+        <div className="mb-6 text-center">
+          <h1 className="text-2xl font-bold text-emerald-400">GymMate</h1>
+          <p className="mt-1 text-sm text-slate-400">Apne gym dashboard mein login karein</p>
+        </div>
+
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/15 px-3.5 py-2.5 text-sm text-red-300">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Mobile Number ya Email
-            </label>
-            <div className="relative">
-              <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
-              <input
-                type="text"
-                required
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                placeholder="10-digit mobile ya email"
-                className="w-full pl-10 pr-4 py-2.5 bg-amber-100 text-slate-950 placeholder-slate-500 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            <label className="mb-1 block text-xs text-slate-400">Mobile Number ya Email</label>
+            <input
+              type="text"
+              required
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="10-digit mobile ya email"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-10 pr-4 py-2.5 bg-amber-100 text-slate-950 placeholder-slate-500 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-xs text-slate-400">Password</label>
+              <button
+                type="button"
+                onClick={() => setShowForgotModal(true)}
+                className="text-xs font-medium text-emerald-400 hover:underline"
+              >
+                Forgot Password?
+              </button>
             </div>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+            />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
           >
-            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            {loading ? 'Login ho raha hai...' : 'Login Karein'}
+            {loading ? 'Logging in...' : 'Login Karein'}
           </button>
         </form>
-
-        <p className="text-center text-xs text-slate-400 mt-6">
-          Naya gym register karna hai?{' '}
-          <Link to="/signup" className="text-emerald-400 hover:underline font-medium">
-            Free Trial Shuru Karein
-          </Link>
-        </p>
       </div>
+
+      <ForgotPasswordModal
+        isOpen={showForgotModal}
+        onClose={() => setShowForgotModal(false)}
+        initialEmail={identifier.includes('@') ? identifier : ''}
+      />
     </div>
   );
 }

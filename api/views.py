@@ -1,4 +1,5 @@
 import csv
+import random
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
@@ -8,6 +9,7 @@ from openpyxl.styles import Font, PatternFill
 
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q, Sum
 from django.http import HttpResponse
@@ -31,7 +33,12 @@ from .models import (
     StaffLoginHistory,
     UserProfile,
 )
-from .notifications import generate_invoice_pdf, run_daily_automations, send_payment_invoice_async
+from .notifications import (
+    generate_invoice_pdf,
+    run_daily_automations,
+    send_html_email,
+    send_payment_invoice_async,
+)
 from .permissions import IsGymOwner, IsGymUser, IsSubscriptionActive
 from .serializers import (
     ActivityLogSerializer,
@@ -233,6 +240,91 @@ def login_user(request):
         'tokens': tokens,
         'user': UserProfileSerializer(profile).data,
     }, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def forgot_password_request(request):
+    email = str(request.data.get('email') or '').strip().lower()
+    if not email:
+        return Response({'error': 'Registered email address zaroori hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    profile = (
+        UserProfile.objects.select_related('user', 'gym')
+        .filter(Q(user__email__iexact=email) | Q(gym__email__iexact=email))
+        .first()
+    )
+    if not profile:
+        return Response({'error': 'Is email se koi account nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+    target_email = (profile.user.email or profile.gym.email or email).strip()
+    otp = f"{random.randint(100000, 999999)}"
+    cache_key = f"pwd_reset_otp:{profile.user.id}"
+    cache.set(cache_key, otp, timeout=600)
+
+    gym_name = profile.gym.gym_name if profile.gym else 'GymMate'
+    subject = f"{gym_name} - Password Reset OTP"
+    plain_text = (
+        f"Namaste {profile.name},\n\n"
+        f"Aapka password reset OTP hai: {otp}\n"
+        f"Yeh OTP 10 minute ke liye valid hai.\n\n"
+        f"Agar aapne yeh request nahi ki toh is email ko ignore karein."
+    )
+    html_content = (
+        f"<p>Namaste <strong>{profile.name}</strong>,</p>"
+        f"<p>Aapka password reset OTP hai: <strong style='font-size:18px;'>{otp}</strong></p>"
+        f"<p>Yeh OTP <strong>10 minute</strong> ke liye valid hai.</p>"
+        f"<p>Agar aapne yeh request nahi ki toh is email ko ignore karein.</p>"
+    )
+
+    sent = send_html_email(
+        to_email=target_email,
+        subject=subject,
+        plain_text=plain_text,
+        html_content=html_content,
+        gym=profile.gym,
+    )
+    if not sent:
+        return Response(
+            {'error': 'OTP email bhejne mein dikkat aayi. Kripya thodi der baad try karein.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    return Response({'message': f'6-digit OTP {target_email} par bhej diya gaya hai.'}, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def reset_password_confirm(request):
+    email = str(request.data.get('email') or '').strip().lower()
+    otp = str(request.data.get('otp') or '').strip()
+    new_password = str(request.data.get('new_password') or '')
+
+    if not email or not otp or not new_password:
+        return Response({'error': 'Email, OTP aur naya password zaroori hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if len(new_password) < 6:
+        return Response({'error': 'Password kam se kam 6 characters ka hona chahiye.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    profile = (
+        UserProfile.objects.select_related('user', 'gym')
+        .filter(Q(user__email__iexact=email) | Q(gym__email__iexact=email))
+        .first()
+    )
+    if not profile:
+        return Response({'error': 'Account nahi mila.'}, status=status.HTTP_404_NOT_FOUND)
+
+    cache_key = f"pwd_reset_otp:{profile.user.id}"
+    saved_otp = cache.get(cache_key)
+    if not saved_otp or str(saved_otp) != otp:
+        return Response({'error': 'Invalid ya expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = profile.user
+    user.set_password(new_password)
+    user.save(update_fields=['password'])
+    cache.delete(cache_key)
+
+    return Response({'message': 'Password successfully update ho gaya! Ab naye password se login karein.'}, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
